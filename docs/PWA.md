@@ -2,18 +2,18 @@
 
 ## PWA files
 
-| File | Responsibility |
-|---|---|
-| `apps/client/public/manifest.webmanifest` | App name, ID, start URL, scope, standalone display mode, theme/background colors, and icon declarations |
-| `apps/client/public/service-worker.js` | Install/activate lifecycle, app-shell precache, runtime static-asset cache, navigation fallback, and cache cleanup |
-| `apps/client/public/offline.html` | Minimal fallback page if the cached application document is unavailable |
-| `apps/client/public/icons/icon-192.png` | Standard install icon |
-| `apps/client/public/icons/icon-512.png` | Large install icon |
-| `apps/client/public/icons/maskable-512.png` | Maskable launcher icon for adaptive icon masks |
-| `apps/client/public/icons/apple-touch-icon.png` | iOS/iPadOS home-screen icon |
-| `apps/client/index.html` | Manifest link, theme color, viewport, Apple web-app metadata, and icon link |
-| `apps/client/src/pwa.ts` | Production-only service-worker registration |
-| `apps/client/src/components/InstallPwaButton.tsx` | Browser-native install prompt button when `beforeinstallprompt` is available |
+| File                                              | Responsibility                                                                                                     |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `apps/client/public/manifest.webmanifest`         | App name, ID, start URL, scope, standalone display mode, theme/background colors, and icon declarations            |
+| `apps/client/public/service-worker.js`            | Install/activate lifecycle, app-shell precache, runtime static-asset cache, navigation fallback, and cache cleanup |
+| `apps/client/public/offline.html`                 | Minimal fallback page if the cached application document is unavailable                                            |
+| `apps/client/public/icons/icon-192.png`           | Standard install icon                                                                                              |
+| `apps/client/public/icons/icon-512.png`           | Large install icon                                                                                                 |
+| `apps/client/public/icons/maskable-512.png`       | Maskable launcher icon for adaptive icon masks                                                                     |
+| `apps/client/public/icons/apple-touch-icon.png`   | iOS/iPadOS home-screen icon                                                                                        |
+| `apps/client/index.html`                          | Manifest link, theme color, viewport, Apple web-app metadata, and icon link                                        |
+| `apps/client/src/pwa.ts`                          | Production-only service-worker registration                                                                        |
+| `apps/client/src/components/InstallPwaButton.tsx` | Browser-native install prompt button when `beforeinstallprompt` is available                                       |
 
 Vite copies files in `public/` to the root of the production output without hashing. The app must be hosted at the root path (`/`) unless the manifest's `start_url`, `scope`, service-worker registration path, asset paths, and Nginx routing are updated together.
 

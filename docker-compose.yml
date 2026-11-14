@@ -5,7 +5,7 @@ services:
     volumes:
       - mongo_data:/data/db
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand(\"ping\").ok"]
+      test: ['CMD', 'mongosh', '--quiet', '--eval', 'db.adminCommand("ping").ok']
       interval: 10s
       timeout: 5s
       retries: 10
@@ -22,7 +22,7 @@ services:
       mongo:
         condition: service_healthy
     ports:
-      - "4000:4000"
+      - '4000:4000'
     restart: unless-stopped
 
   client:
@@ -32,7 +32,7 @@ services:
       args:
         VITE_API_URL: /api
     ports:
-      - "8080:80"
+      - '8080:80'
     depends_on:
       - server
     restart: unless-stopped

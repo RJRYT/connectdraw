@@ -1,10 +1,219 @@
-import {useCallback,useEffect,useRef,useState} from 'react';import type {DrawingOperation,Point,ToolKind} from '@connectdraw/shared-types';
-export type CanvasTool=ToolKind;type Props={roomId:string;userId:string;token:string;onOperation:(op:Omit<DrawingOperation,'seq'|'canvasVersion'|'createdAt'>)=>void;remoteOps:DrawingOperation[]};
-type Stroke={id:string;points:Point[];color:string;width:number;tool:CanvasTool;opacity:number;userId:string};
-export function Canvas({roomId,userId,onOperation,remoteOps}:Props){const canvasRef=useRef<HTMLCanvasElement>(null);const strokes=useRef<Stroke[]>([]);const seenOperations=useRef<Set<string>>(new Set());const active=useRef<Stroke|null>(null);const [tool,setTool]=useState<CanvasTool>('pen');const [color,setColor]=useState('#202333');const [width,setWidth]=useState(4);const [undoStack,setUndoStack]=useState<Stroke[][]>([]);const [redoStack,setRedoStack]=useState<Stroke[][]>([]);const redraw=useCallback(()=>{const c=canvasRef.current;if(!c)return;const ctx=c.getContext('2d');if(!ctx)return;const dpr=window.devicePixelRatio||1;const rect=c.getBoundingClientRect();c.width=Math.max(1,Math.round(rect.width*dpr));c.height=Math.max(1,Math.round(rect.height*dpr));ctx.scale(dpr,dpr);ctx.fillStyle='#fff';ctx.fillRect(0,0,rect.width,rect.height);for(const s of strokes.current){if(!s.points.length)continue;ctx.save();ctx.globalAlpha=s.opacity;ctx.strokeStyle=s.tool==='eraser'?'#fff':s.color;ctx.lineWidth=s.width;ctx.lineCap='round';ctx.lineJoin='round';ctx.beginPath();s.points.forEach((p,i)=>{const x=p.x*rect.width,y=p.y*rect.height;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});if(s.points.length===1){const p=s.points[0];ctx.lineTo(p.x*rect.width+.1,p.y*rect.height+.1)}ctx.stroke();ctx.restore()}},[]);
-useEffect(()=>{const c=canvasRef.current;if(!c)return;const ro=new ResizeObserver(redraw);ro.observe(c);redraw();return()=>ro.disconnect()},[redraw]);useEffect(()=>{for(const op of remoteOps){if(op.roomId!==roomId||op.userId===userId||seenOperations.current.has(op.id))continue;seenOperations.current.add(op.id);if(op.type==='clear')strokes.current=[];else if(op.type==='stroke'&&op.points&&op.style){strokes.current.push({id:op.strokeId||op.id,points:op.points,color:op.style.color,width:op.style.width,tool:op.style.tool,opacity:op.style.opacity,userId:op.userId})}redraw()}},[remoteOps,roomId,userId,redraw]);
-const point=(e:React.PointerEvent<HTMLCanvasElement>):Point=>{const r=e.currentTarget.getBoundingClientRect();return{x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height)),pressure:e.pressure||.5}};
-const start=(e:React.PointerEvent<HTMLCanvasElement>)=>{e.currentTarget.setPointerCapture(e.pointerId);setUndoStack(v=>[...v,strokes.current.map(s=>({...s,points:[...s.points]}))]);setRedoStack([]);active.current={id:crypto.randomUUID(),points:[point(e)],color,width,tool,opacity:tool==='highlighter'?.28:1,userId};strokes.current.push(active.current);redraw()};
-const move=(e:React.PointerEvent<HTMLCanvasElement>)=>{if(!active.current)return;active.current.points.push(point(e));redraw()};const end=()=>{if(!active.current)return;const s=active.current;active.current=null;onOperation({id:crypto.randomUUID(),roomId,userId,type:'stroke',strokeId:s.id,points:s.points,style:{color:s.color,width:s.width,tool:s.tool,opacity:s.opacity}})};
-const undo=()=>{if(!strokes.current.length)return;setUndoStack(v=>[...v,strokes.current.map(s=>({...s,points:[...s.points]}))]);strokes.current.pop();redraw();onOperation({id:crypto.randomUUID(),roomId,userId,type:'undo'})};const clear=()=>{if(!confirm('Clear the shared canvas for everyone?'))return;setUndoStack(v=>[...v,strokes.current.map(s=>({...s,points:[...s.points]}))]);strokes.current=[];redraw();onOperation({id:crypto.randomUUID(),roomId,userId,type:'clear'})};
-return <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-white p-3"><div className="flex flex-1 flex-wrap gap-1">{(['pen','pencil','brush','highlighter','eraser'] as CanvasTool[]).map(t=><button key={t} onClick={()=>setTool(t)} className={`tool ${tool===t?'tool-active':''}`}>{t[0].toUpperCase()+t.slice(1)}</button>)}</div><label className="flex items-center gap-2 text-xs text-slate-500">Color <input aria-label="Stroke color" type="color" value={color} onChange={e=>setColor(e.target.value)} className="h-8 w-9 cursor-pointer rounded"/></label><label className="flex items-center gap-2 text-xs text-slate-500">Size <input aria-label="Brush size" type="range" min="1" max="32" value={width} onChange={e=>setWidth(+e.target.value)}/></label><button className="tool" onClick={undo}>Undo</button><button className="tool" onClick={()=>{if(!undoStack.length)return;setRedoStack(v=>[...v,strokes.current.map(s=>({...s,points:[...s.points]}))]);strokes.current=undoStack[undoStack.length-1];setUndoStack(v=>v.slice(0,-1));redraw()}}>Redo</button><button className="tool text-rose-600" onClick={clear}>Clear</button></div><canvas ref={canvasRef} className="block min-h-[280px] w-full flex-1 touch-none" onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onPointerLeave={e=>{if(e.buttons===0)end()}}/></div>}
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { DrawingOperation, Point, ToolKind } from '@connectdraw/shared-types';
+export type CanvasTool = ToolKind;
+type Props = {
+  roomId: string;
+  userId: string;
+  token: string;
+  onOperation: (op: Omit<DrawingOperation, 'seq' | 'canvasVersion' | 'createdAt'>) => void;
+  remoteOps: DrawingOperation[];
+};
+type Stroke = {
+  id: string;
+  points: Point[];
+  color: string;
+  width: number;
+  tool: CanvasTool;
+  opacity: number;
+  userId: string;
+};
+export function Canvas({ roomId, userId, onOperation, remoteOps }: Props) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const strokes = useRef<Stroke[]>([]);
+  const seenOperations = useRef<Set<string>>(new Set());
+  const active = useRef<Stroke | null>(null);
+  const [tool, setTool] = useState<CanvasTool>('pen');
+  const [color, setColor] = useState('#202333');
+  const [width, setWidth] = useState(4);
+  const [undoStack, setUndoStack] = useState<Stroke[][]>([]);
+  const [redoStack, setRedoStack] = useState<Stroke[][]>([]);
+  const redraw = useCallback(() => {
+    const c = canvasRef.current;
+    if (!c) return;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    const dpr = window.devicePixelRatio || 1;
+    const rect = c.getBoundingClientRect();
+    c.width = Math.max(1, Math.round(rect.width * dpr));
+    c.height = Math.max(1, Math.round(rect.height * dpr));
+    ctx.scale(dpr, dpr);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, rect.width, rect.height);
+    for (const s of strokes.current) {
+      if (!s.points.length) continue;
+      ctx.save();
+      ctx.globalAlpha = s.opacity;
+      ctx.strokeStyle = s.tool === 'eraser' ? '#fff' : s.color;
+      ctx.lineWidth = s.width;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      s.points.forEach((p, i) => {
+        const x = p.x * rect.width,
+          y = p.y * rect.height;
+        i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      });
+      if (s.points.length === 1) {
+        const p = s.points[0];
+        ctx.lineTo(p.x * rect.width + 0.1, p.y * rect.height + 0.1);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+  }, []);
+  useEffect(() => {
+    const c = canvasRef.current;
+    if (!c) return;
+    const ro = new ResizeObserver(redraw);
+    ro.observe(c);
+    redraw();
+    return () => ro.disconnect();
+  }, [redraw]);
+  useEffect(() => {
+    for (const op of remoteOps) {
+      if (op.roomId !== roomId || op.userId === userId || seenOperations.current.has(op.id))
+        continue;
+      seenOperations.current.add(op.id);
+      if (op.type === 'clear') strokes.current = [];
+      else if (op.type === 'stroke' && op.points && op.style) {
+        strokes.current.push({
+          id: op.strokeId || op.id,
+          points: op.points,
+          color: op.style.color,
+          width: op.style.width,
+          tool: op.style.tool,
+          opacity: op.style.opacity,
+          userId: op.userId,
+        });
+      }
+      redraw();
+    }
+  }, [remoteOps, roomId, userId, redraw]);
+  const point = (e: React.PointerEvent<HTMLCanvasElement>): Point => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)),
+      y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)),
+      pressure: e.pressure || 0.5,
+    };
+  };
+  const start = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setUndoStack((v) => [...v, strokes.current.map((s) => ({ ...s, points: [...s.points] }))]);
+    setRedoStack([]);
+    active.current = {
+      id: crypto.randomUUID(),
+      points: [point(e)],
+      color,
+      width,
+      tool,
+      opacity: tool === 'highlighter' ? 0.28 : 1,
+      userId,
+    };
+    strokes.current.push(active.current);
+    redraw();
+  };
+  const move = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!active.current) return;
+    active.current.points.push(point(e));
+    redraw();
+  };
+  const end = () => {
+    if (!active.current) return;
+    const s = active.current;
+    active.current = null;
+    onOperation({
+      id: crypto.randomUUID(),
+      roomId,
+      userId,
+      type: 'stroke',
+      strokeId: s.id,
+      points: s.points,
+      style: { color: s.color, width: s.width, tool: s.tool, opacity: s.opacity },
+    });
+  };
+  const undo = () => {
+    if (!strokes.current.length) return;
+    setUndoStack((v) => [...v, strokes.current.map((s) => ({ ...s, points: [...s.points] }))]);
+    strokes.current.pop();
+    redraw();
+    onOperation({ id: crypto.randomUUID(), roomId, userId, type: 'undo' });
+  };
+  const clear = () => {
+    if (!confirm('Clear the shared canvas for everyone?')) return;
+    setUndoStack((v) => [...v, strokes.current.map((s) => ({ ...s, points: [...s.points] }))]);
+    strokes.current = [];
+    redraw();
+    onOperation({ id: crypto.randomUUID(), roomId, userId, type: 'clear' });
+  };
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-white p-3">
+        <div className="flex flex-1 flex-wrap gap-1">
+          {(['pen', 'pencil', 'brush', 'highlighter', 'eraser'] as CanvasTool[]).map((t) => (
+            <button
+              key={t}
+              onClick={() => setTool(t)}
+              className={`tool ${tool === t ? 'tool-active' : ''}`}
+            >
+              {t[0].toUpperCase() + t.slice(1)}
+            </button>
+          ))}
+        </div>
+        <label className="flex items-center gap-2 text-xs text-slate-500">
+          Color{' '}
+          <input
+            aria-label="Stroke color"
+            type="color"
+            value={color}
+            onChange={(e) => setColor(e.target.value)}
+            className="h-8 w-9 cursor-pointer rounded"
+          />
+        </label>
+        <label className="flex items-center gap-2 text-xs text-slate-500">
+          Size{' '}
+          <input
+            aria-label="Brush size"
+            type="range"
+            min="1"
+            max="32"
+            value={width}
+            onChange={(e) => setWidth(+e.target.value)}
+          />
+        </label>
+        <button className="tool" onClick={undo}>
+          Undo
+        </button>
+        <button
+          className="tool"
+          onClick={() => {
+            if (!undoStack.length) return;
+            setRedoStack((v) => [
+              ...v,
+              strokes.current.map((s) => ({ ...s, points: [...s.points] })),
+            ]);
+            strokes.current = undoStack[undoStack.length - 1];
+            setUndoStack((v) => v.slice(0, -1));
+            redraw();
+          }}
+        >
+          Redo
+        </button>
+        <button className="tool text-rose-600" onClick={clear}>
+          Clear
+        </button>
+      </div>
+      <canvas
+        ref={canvasRef}
+        className="block min-h-[280px] w-full flex-1 touch-none"
+        onPointerDown={start}
+        onPointerMove={move}
+        onPointerUp={end}
+        onPointerCancel={end}
+        onPointerLeave={(e) => {
+          if (e.buttons === 0) end();
+        }}
+      />
+    </div>
+  );
+}

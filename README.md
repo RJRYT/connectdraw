@@ -97,16 +97,16 @@ The web build is emitted to `apps/client/dist`; the API build is emitted to `app
 
 See `.env.example`.
 
-| Variable | Purpose |
-|---|---|
-| `NODE_ENV` | `development`, `test`, or `production` |
-| `PORT` | API port (default `4000`) |
-| `CLIENT_ORIGIN` | Exact browser origin allowed by CORS |
-| `MONGODB_URI` | MongoDB connection string |
-| `JWT_ACCESS_SECRET` | Secret for short-lived access JWTs |
+| Variable             | Purpose                                                                                                 |
+| -------------------- | ------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`           | `development`, `test`, or `production`                                                                  |
+| `PORT`               | API port (default `4000`)                                                                               |
+| `CLIENT_ORIGIN`      | Exact browser origin allowed by CORS                                                                    |
+| `MONGODB_URI`        | MongoDB connection string                                                                               |
+| `JWT_ACCESS_SECRET`  | Secret for short-lived access JWTs                                                                      |
 | `JWT_REFRESH_SECRET` | Reserved refresh-token signing secret; current refresh tokens are random opaque values stored as hashes |
-| `COOKIE_SECURE` | Set `true` behind HTTPS in production |
-| `VITE_API_URL` | Browser API base path; defaults to `/api` |
+| `COOKIE_SECURE`      | Set `true` behind HTTPS in production                                                                   |
+| `VITE_API_URL`       | Browser API base path; defaults to `/api`                                                               |
 
 For the Docker Compose client, the browser origin is `http://localhost:8080` by default. Set `DOCKER_CLIENT_ORIGIN` when hosting it at a different origin.
 

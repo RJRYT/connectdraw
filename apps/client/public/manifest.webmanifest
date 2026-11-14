@@ -6,17 +6,11 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "display_override": [
-    "standalone",
-    "minimal-ui"
-  ],
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
   "background_color": "#f6f7fb",
   "theme_color": "#6658e8",
-  "categories": [
-    "social",
-    "productivity"
-  ],
+  "categories": ["social", "productivity"],
   "icons": [
     {
       "src": "/icons/icon-192.png",
