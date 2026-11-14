@@ -12,7 +12,7 @@ ConnectDraw is a web-only, installable Progressive Web App for private real-time
 - **API:** Node.js, Express, TypeScript, Zod, JWT access tokens, HTTP-only refresh cookies
 - **Persistence:** MongoDB and Mongoose (including the authoritative drawing operation log and messages)
 - **PWA:** Web App Manifest, installable app icons, custom service worker, offline app-shell cache, update-safe asset caching
-- **Deployment:** Docker Compose, Nginx, MongoDB
+- **Deployment:** Docker Compose, Express static hosting, MongoDB
 
 ## Prerequisites
 
@@ -54,7 +54,7 @@ Create `.env` from `.env.example`, then run:
 docker compose up --build
 ```
 
-Open `http://localhost:8080`. Compose starts only MongoDB, the API, and the static web/PWA client served by Nginx. MongoDB data is kept in the `mongo_data` volume.
+Open `http://localhost:8080`. Compose starts MongoDB and one Express service that serves both the API and the built web/PWA client. MongoDB data is kept in the `mongo_data` volume.
 
 To stop the stack:
 
@@ -91,7 +91,7 @@ npm run build
 npm test
 ```
 
-The web build is emitted to `apps/client/dist`; the API build is emitted to `apps/server/dist`.
+The web build is emitted to `apps/client/dist`; the API build is emitted to `apps/server/dist`. The production server expects both build outputs and serves the client files alongside the API.
 
 ## Environment variables
 
@@ -100,7 +100,7 @@ See `.env.example`.
 | Variable             | Purpose                                                                                                 |
 | -------------------- | ------------------------------------------------------------------------------------------------------- |
 | `NODE_ENV`           | `development`, `test`, or `production`                                                                  |
-| `PORT`               | API port (default `4000`)                                                                               |
+| `PORT`               | Server port (default `4000`)                                                                            |
 | `CLIENT_ORIGIN`      | Exact browser origin allowed by CORS                                                                    |
 | `MONGODB_URI`        | MongoDB connection string                                                                               |
 | `JWT_ACCESS_SECRET`  | Secret for short-lived access JWTs                                                                      |
@@ -108,16 +108,16 @@ See `.env.example`.
 | `COOKIE_SECURE`      | Set `true` behind HTTPS in production                                                                   |
 | `VITE_API_URL`       | Browser API base path; defaults to `/api`                                                               |
 
-For the Docker Compose client, the browser origin is `http://localhost:8080` by default. Set `DOCKER_CLIENT_ORIGIN` when hosting it at a different origin.
+For Docker Compose, the browser origin is `http://localhost:8080` by default. Set `DOCKER_CLIENT_ORIGIN` when hosting it at a different origin.
 
 ## Production deployment
 
 1. Set strong independent JWT secrets through a secret manager.
 2. Set `NODE_ENV=production` and `COOKIE_SECURE=true`.
-3. Set `CLIENT_ORIGIN` (or `DOCKER_CLIENT_ORIGIN`) to the exact HTTPS site origin.
+3. Set `DOCKER_CLIENT_ORIGIN` to the exact public HTTPS site origin when using Docker Compose.
 4. Configure MongoDB authentication, network access restrictions, backups, and monitoring.
-5. Terminate TLS at Nginx or a trusted reverse proxy. Preserve WebSocket upgrade headers for `/socket.io/`.
-6. Serve the web app and API under the same origin where possible. This avoids cross-site cookie and CORS complexity.
+5. Terminate TLS at a trusted reverse proxy. Preserve WebSocket upgrade headers for `/socket.io/`.
+6. The production server serves the web app, API, and Socket.IO under one origin, avoiding cross-site cookie and CORS complexity.
 7. Verify the production origin's manifest, icon URLs, and service-worker scope.
 
 See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and [docs/PWA.md](docs/PWA.md).

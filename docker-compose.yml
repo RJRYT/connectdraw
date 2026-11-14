@@ -22,19 +22,7 @@ services:
       mongo:
         condition: service_healthy
     ports:
-      - '4000:4000'
-    restart: unless-stopped
-
-  client:
-    build:
-      context: .
-      dockerfile: infrastructure/docker/client.Dockerfile
-      args:
-        VITE_API_URL: /api
-    ports:
-      - '8080:80'
-    depends_on:
-      - server
+      - '8080:4000'
     restart: unless-stopped
 
 volumes:

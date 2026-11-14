@@ -15,7 +15,7 @@
 | `apps/client/src/pwa.ts`                          | Production-only service-worker registration                                                                        |
 | `apps/client/src/components/InstallPwaButton.tsx` | Browser-native install prompt button when `beforeinstallprompt` is available                                       |
 
-Vite copies files in `public/` to the root of the production output without hashing. The app must be hosted at the root path (`/`) unless the manifest's `start_url`, `scope`, service-worker registration path, asset paths, and Nginx routing are updated together.
+Vite copies files in `public/` to the root of the production output without hashing. The production Express server serves those files from the site root. The app must be hosted at `/` unless the manifest's `start_url`, `scope`, service-worker registration path, and asset paths are updated together.
 
 ## Manifest behavior
 
@@ -27,7 +27,7 @@ The manifest sets:
 - 192px and 512px general-purpose PNG icons and a dedicated 512px `maskable` icon.
 - Categories for social and productivity use.
 
-The manifest is linked from the document head using `rel="manifest"`. Nginx serves it with the `application/manifest+json` content type.
+The manifest is linked from the document head using `rel="manifest"`. The production Express server serves it with the `application/manifest+json` content type.
 
 ## Service-worker lifecycle and cache strategy
 
@@ -65,7 +65,7 @@ The service worker calls `skipWaiting()` during installation and `clients.claim(
 3. Choose **Add to Home Screen**.
 4. Confirm the name and add it.
 
-Safari may not expose the Chromium `beforeinstallprompt` event, so the in-app install button may not appear there. The manifest and Apple touch icon metadata are still provided.
+Safari may not expose the Chromium `beforeinstallprompt` event, so use the in-app install instructions or Safari's Share menu instead. The manifest and Apple touch icon metadata are still provided.
 
 ## Offline behavior and explicit non-goals
 
@@ -90,6 +90,6 @@ After deploying a production build over HTTPS:
 - **No install action:** confirm HTTPS, manifest validity, icon URLs, browser criteria, and prior service-worker installation. Some browsers do not implement `beforeinstallprompt`.
 - **Service worker not updating:** hard-reload once online, inspect registration errors, and increment cache version constants when needed.
 - **404 for service worker:** it must be served from `/service-worker.js` at the root; do not place it under `/src/`.
-- **Manifest MIME warning:** verify Nginx returns `application/manifest+json` for `/manifest.webmanifest`.
+- **Manifest MIME warning:** verify the server returns `application/manifest+json` for `/manifest.webmanifest`.
 - **App shell appears but data does not load offline:** expected. The service worker intentionally does not cache authenticated APIs or Socket.IO.
 - **Install icon is missing:** confirm the PNGs exist at `/icons/icon-192.png`, `/icons/icon-512.png`, and `/icons/maskable-512.png` and match their declared dimensions.

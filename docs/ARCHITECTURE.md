@@ -1,15 +1,15 @@
 # Architecture
 
-ConnectDraw is a web-only npm workspace monorepo. `apps/client` is a React/Vite PWA and canvas renderer; `apps/server` owns HTTP APIs, MongoDB persistence, and authenticated Socket.IO events; `packages/shared-types` defines cross-process drawing types. The runtime infrastructure is intentionally limited to the browser client, Express API, MongoDB, and Nginx. There is no native mobile app, Capacitor bridge, widget, Redis, or MinIO service.
+ConnectDraw is a web-only npm workspace monorepo. `apps/client` is a React/Vite PWA and canvas renderer; `apps/server` owns HTTP APIs, MongoDB persistence, authenticated Socket.IO events, and serves the production client build; `packages/shared-types` defines cross-process drawing types. The runtime infrastructure is intentionally limited to the Express application and MongoDB. There is no native mobile app, Capacitor bridge, widget, Redis, or MinIO service.
 
 ## Runtime topology
 
 - Browser/PWA → same-origin `/api` → Express API
 - Browser/PWA → same-origin `/socket.io` (WebSocket with polling fallback) → Socket.IO server
 - Express and Socket.IO → MongoDB for users, rooms, drawing operations, messages, and refresh-token hashes
-- Nginx serves the compiled Vite app and reverse-proxies `/api/` and `/socket.io/`
+- In production, Express serves the compiled Vite app and handles `/api/` and `/socket.io/` on the same origin
 
-In local development, Vite proxies `/api` and `/socket.io` to `localhost:4000`. In Docker Compose, Nginx serves the frontend on port 80 and proxies those paths to the `server` service. The browser uses same-origin URLs in both environments.
+In local development, Vite proxies `/api` and `/socket.io` to `localhost:4000`. The production server image contains both the compiled frontend and API; Docker Compose exposes that single service on port `8080`. The browser uses same-origin URLs in both environments.
 
 ## Drawing flow
 
