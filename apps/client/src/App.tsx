@@ -14,6 +14,7 @@ import {
   HeartHandshake,
   BellRing,
   Moon,
+  Monitor,
   Sun,
   UserRound,
   Pencil,
@@ -30,6 +31,14 @@ type RestoredSession = {
   user: { id: string; username: string; displayName: string; avatarUrl?: string };
 };
 let sessionRestorePromise: Promise<RestoredSession> | null = null;
+type ThemePreference = 'system' | 'light' | 'dark';
+
+function getThemePreference(): ThemePreference {
+  const savedPreference = localStorage.getItem('connectdraw-theme-preference');
+  if (savedPreference === 'system' || savedPreference === 'light' || savedPreference === 'dark')
+    return savedPreference;
+  return localStorage.getItem('connectdraw-theme') === 'dark' ? 'dark' : 'system';
+}
 
 function AlertStack({
   notice,
@@ -84,9 +93,7 @@ export default function App() {
   const [copied, setCopied] = useState(false);
   const [presence, setPresence] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState('');
-  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
-    localStorage.getItem('connectdraw-theme') === 'dark' ? 'dark' : 'light',
-  );
+  const [theme, setTheme] = useState<ThemePreference>(getThemePreference);
   const [profileName, setProfileName] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
@@ -145,8 +152,18 @@ export default function App() {
     };
   }, [token, setSession]);
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem('connectdraw-theme', theme);
+    const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+    const applyTheme = () => {
+      document.documentElement.dataset.theme =
+        theme === 'system' ? (systemTheme.matches ? 'dark' : 'light') : theme;
+      document.documentElement.style.colorScheme = document.documentElement.dataset.theme;
+    };
+
+    applyTheme();
+    localStorage.setItem('connectdraw-theme-preference', theme);
+
+    if (theme === 'system') systemTheme.addEventListener('change', applyTheme);
+    return () => systemTheme.removeEventListener('change', applyTheme);
   }, [theme]);
   useEffect(() => {
     if (!user) return;
@@ -641,9 +658,18 @@ export default function App() {
               <div className="theme-choice">
                 <div>
                   <h2>Appearance</h2>
-                  <p>Choose the color theme for this device.</p>
+                  <p>Use your device setting or choose a theme.</p>
                 </div>
                 <div className="theme-toggle">
+                  <button
+                    type="button"
+                    className={theme === 'system' ? 'selected' : ''}
+                    onClick={() => setTheme('system')}
+                    aria-label="Use system theme"
+                    title="Use system theme"
+                  >
+                    <Monitor size={16} /> System
+                  </button>
                   <button
                     type="button"
                     className={theme === 'light' ? 'selected' : ''}
@@ -828,6 +854,15 @@ export default function App() {
           <div className="theme-toggle profile-theme">
             <button
               type="button"
+              className={theme === 'system' ? 'selected' : ''}
+              onClick={() => setTheme('system')}
+              aria-label="Use system theme"
+              title="Use system theme"
+            >
+              <Monitor size={16} /> System
+            </button>
+            <button
+              type="button"
               className={theme === 'light' ? 'selected' : ''}
               onClick={() => setTheme('light')}
             >
@@ -841,6 +876,7 @@ export default function App() {
               <Moon size={16} /> Dark
             </button>
           </div>
+          <InstallPwaButton install={pwaInstall} compact />
           {activeRoom && (
             <button
               className="profile-action text-rose-600"

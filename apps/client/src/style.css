@@ -277,6 +277,8 @@ button {
   top: 60px;
   right: 16px;
   width: min(calc(100vw - 32px), 360px);
+  max-height: calc(100dvh - 76px);
+  overflow-y: auto;
   padding: 16px;
   border: 1px solid #e2e5ed;
   border-radius: 16px;
@@ -289,6 +291,17 @@ button {
 }
 .profile-theme {
   margin-top: 16px;
+}
+.profile-popover .install-card-compact {
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.profile-popover .install-card-compact h2 {
+  font-size: 14px;
+}
+.profile-popover .install-card-compact .primary {
+  padding: 8px 10px;
+  font-size: 13px;
 }
 .profile-action {
   display: flex;
@@ -561,6 +574,14 @@ button {
 :root[data-theme='dark'] .app-shell {
   background: #151827;
 }
+:root[data-theme='dark'] .auth-shell {
+  background: radial-gradient(circle at 20% 10%, #302d50, transparent 36%), #151827;
+}
+:root[data-theme='dark'] .auth-card {
+  background: #202537;
+  border-color: #343a51;
+  color: #edf0f8;
+}
 :root[data-theme='dark'] .topbar,
 :root[data-theme='dark'] .sidebar,
 :root[data-theme='dark'] .canvas-panel,
@@ -570,6 +591,31 @@ button {
   background: #202537;
   border-color: #343a51;
   color: #edf0f8;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color: #edf0f8;
+    background: #151827;
+  }
+  :root:not([data-theme='light']) body {
+    background: #151827;
+  }
+  :root:not([data-theme='light']) .auth-shell {
+    background: radial-gradient(circle at 20% 10%, #302d50, transparent 36%), #151827;
+  }
+  :root:not([data-theme='light']) .auth-card {
+    background: #202537;
+    border-color: #343a51;
+    color: #edf0f8;
+  }
+  :root:not([data-theme='light']) .auth-card .text-slate-500 {
+    color: #b7bfd3;
+  }
+  :root:not([data-theme='light']) .auth-card .field {
+    background: #292f44;
+    border-color: #414963;
+    color: #edf0f8;
+  }
 }
 :root[data-theme='dark'] .install-card {
   border-color: #343a51;

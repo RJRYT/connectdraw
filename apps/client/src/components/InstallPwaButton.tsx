@@ -72,9 +72,10 @@ export function usePwaInstall() {
 
 type Props = {
   install: ReturnType<typeof usePwaInstall>;
+  compact?: boolean;
 };
 
-export function InstallPwaButton({ install }: Props) {
+export function InstallPwaButton({ install, compact = false }: Props) {
   const [showInstructions, setShowInstructions] = useState(false);
   const [installError, setInstallError] = useState('');
   const { installed, installRequested, isIos, canPromptInstall, requestInstall } = install;
@@ -103,7 +104,7 @@ export function InstallPwaButton({ install }: Props) {
         : 'Not installed';
 
   return (
-    <section className="install-card">
+    <section className={`install-card${compact ? ' install-card-compact' : ''}`}>
       <div>
         <h2>Install ConnectDraw</h2>
         <p>{status}</p>
