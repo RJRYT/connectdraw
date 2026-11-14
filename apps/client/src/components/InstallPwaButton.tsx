@@ -1,84 +1,134 @@
 import { useEffect, useState } from 'react';
-import { Download, Info } from 'lucide-react';
+import { Check, Download } from 'lucide-react';
 
 type InstallPromptEvent = Event & {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 };
 
-type Props = { compact?: boolean };
+function isAppInstalled() {
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    Boolean((navigator as Navigator & { standalone?: boolean }).standalone)
+  );
+}
 
-export function InstallPwaButton({ compact = false }: Props) {
+function isIosDevice() {
+  return (
+    /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+}
+
+export function usePwaInstall() {
   const [promptEvent, setPromptEvent] = useState<InstallPromptEvent | null>(null);
-  const [installed, setInstalled] = useState(false);
-  const [isIos, setIsIos] = useState(false);
-  const [showIosHelp, setShowIosHelp] = useState(false);
+  const [installed, setInstalled] = useState(isAppInstalled);
+  const [installRequested, setInstallRequested] = useState(false);
+  const [isIos] = useState(isIosDevice);
 
   useEffect(() => {
-    const standalone =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
-    const ios =
-      /iphone|ipad|ipod/i.test(navigator.userAgent) ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    setInstalled(standalone);
-    setIsIos(ios && !standalone);
-
+    const displayMode = window.matchMedia('(display-mode: standalone)');
+    const syncInstalledStatus = () => {
+      const currentStatus = isAppInstalled();
+      setInstalled(currentStatus);
+      if (currentStatus) setInstallRequested(false);
+    };
     const onBeforeInstall = (event: Event) => {
       event.preventDefault();
       setPromptEvent(event as InstallPromptEvent);
     };
     const onInstalled = () => {
       setInstalled(true);
+      setInstallRequested(false);
       setPromptEvent(null);
-      setShowIosHelp(false);
     };
+
+    displayMode.addEventListener('change', syncInstalledStatus);
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('appinstalled', onInstalled);
     return () => {
+      displayMode.removeEventListener('change', syncInstalledStatus);
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
       window.removeEventListener('appinstalled', onInstalled);
     };
   }, []);
 
-  if (installed || (!promptEvent && !isIos)) return null;
-
-  const install = async () => {
-    if (isIos && !promptEvent) {
-      setShowIosHelp((current) => !current);
-      return;
-    }
+  const requestInstall = async () => {
     if (!promptEvent) return;
     await promptEvent.prompt();
     const choice = await promptEvent.userChoice;
-    if (choice.outcome !== 'accepted') setPromptEvent(null);
+    setPromptEvent(null);
+    setInstallRequested(choice.outcome === 'accepted');
   };
 
+  return {
+    installed,
+    installRequested,
+    isIos,
+    canPromptInstall: promptEvent !== null,
+    requestInstall,
+  };
+}
+
+type Props = {
+  install: ReturnType<typeof usePwaInstall>;
+};
+
+export function InstallPwaButton({ install }: Props) {
+  const [showInstructions, setShowInstructions] = useState(false);
+  const [installError, setInstallError] = useState('');
+  const { installed, installRequested, isIos, canPromptInstall, requestInstall } = install;
+
+  const onInstallClick = async () => {
+    setInstallError('');
+    if (!canPromptInstall) {
+      setShowInstructions((current) => !current);
+      return;
+    }
+
+    try {
+      await requestInstall();
+    } catch {
+      setInstallError('Could not open the installation prompt. Use your browser menu instead.');
+      setShowInstructions(true);
+    }
+  };
+
+  const status = installed
+    ? 'Installed on this device'
+    : installRequested
+      ? 'Install request accepted; waiting for confirmation'
+      : canPromptInstall
+        ? 'Ready to install'
+        : 'Not installed';
+
   return (
-    <div className="flex flex-col items-start gap-1">
-      <button
-        type="button"
-        onClick={install}
-        className={compact ? 'tool inline-flex items-center gap-1.5' : 'primary'}
-      >
-        {isIos && !promptEvent ? (
-          <Info size={compact ? 14 : 16} />
-        ) : (
-          <Download size={compact ? 14 : 16} />
-        )}
-        {compact
-          ? isIos && !promptEvent
-            ? 'Install help'
-            : 'Install'
-          : isIos && !promptEvent
-            ? 'How to install'
-            : 'Install ConnectDraw'}
-      </button>
-      {showIosHelp && (
-        <p className="max-w-xs text-xs leading-relaxed text-slate-500">
-          In Safari, tap Share, choose “Add to Home Screen”, then tap Add.
+    <section className="install-card">
+      <div>
+        <h2>Install ConnectDraw</h2>
+        <p>{status}</p>
+      </div>
+      {installed ? (
+        <span className="install-complete" aria-label="App installed">
+          <Check size={16} /> Installed
+        </span>
+      ) : (
+        <button type="button" className="primary" onClick={onInstallClick}>
+          <Download size={16} /> Install
+        </button>
+      )}
+      {!installed && !canPromptInstall && showInstructions && (
+        <p className="install-instructions">
+          {isIos
+            ? 'In Safari, tap Share, then choose “Add to Home Screen”.'
+            : 'Use your browser menu to choose “Install app” or “Add to Home Screen”, if available.'}
         </p>
       )}
-    </div>
+      {installError && (
+        <p className="install-instructions" role="alert">
+          {installError}
+        </p>
+      )}
+    </section>
   );
 }

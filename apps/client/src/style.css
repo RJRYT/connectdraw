@@ -18,6 +18,13 @@
 * {
   box-sizing: border-box;
 }
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
 body {
   margin: 0;
   min-width: 320px;
@@ -76,7 +83,9 @@ button {
   background: #5547d4;
 }
 .app-shell {
-  min-height: 100dvh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
@@ -94,6 +103,7 @@ button {
   display: flex;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
 }
 .sidebar {
   width: 250px;
@@ -143,6 +153,7 @@ button {
   max-width: 1600px;
   margin: 0 auto;
   width: 100%;
+  overflow: hidden;
 }
 .tool {
   border: 1px solid #e7e8ef;
@@ -207,6 +218,7 @@ button {
   display: block;
 }
 .workspace {
+  height: 100%;
   max-width: none;
   padding: 20px;
 }
@@ -216,6 +228,7 @@ button {
 }
 .canvas-surface {
   order: 1;
+  min-height: 0 !important;
 }
 .canvas-tools {
   flex: 0 1 auto;
@@ -338,6 +351,8 @@ button {
   padding: 24px;
   background: white;
   box-shadow: 0 22px 60px rgb(24 32 51 / 25%);
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
 }
 .modal-card h2 {
   margin: 0;
@@ -353,21 +368,38 @@ button {
 .select-all {
   user-select: all;
 }
-.notice {
+.alert-stack {
+  position: fixed;
+  z-index: 50;
+  top: max(20px, env(safe-area-inset-top));
+  right: max(20px, env(safe-area-inset-right));
+  display: grid;
+  width: min(420px, calc(100vw - 40px));
+  gap: 10px;
+  pointer-events: none;
+}
+.alert-popup {
   display: flex;
   align-items: center;
   gap: 9px;
-  margin: 0 0 14px;
-  padding: 11px 12px;
+  padding: 12px 14px;
   border-radius: 12px;
+  box-shadow: 0 8px 28px rgb(24 32 51 / 18%);
+  font-size: 14px;
+  pointer-events: auto;
+}
+.alert-popup-notice {
   background: #edeaff;
   color: #4538b7;
-  font-size: 14px;
 }
-.notice span {
+.alert-popup-error {
+  background: #fff0f1;
+  color: #a51d35;
+}
+.alert-popup span {
   flex: 1;
 }
-.notice button {
+.alert-popup button {
   padding: 3px;
 }
 .partner-card {
@@ -442,6 +474,40 @@ button {
   color: #687086;
   font-size: 14px;
 }
+.install-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid #e2e5ed;
+}
+.install-card h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.install-card p {
+  margin: 4px 0 0;
+  color: #687086;
+  font-size: 13px;
+}
+.install-card .primary {
+  white-space: nowrap;
+}
+.install-complete {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #16835a;
+  font-size: 14px;
+  font-weight: 600;
+}
+.install-card .install-instructions {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
 .settings-form {
   display: grid;
   gap: 16px;
@@ -505,6 +571,12 @@ button {
   border-color: #343a51;
   color: #edf0f8;
 }
+:root[data-theme='dark'] .install-card {
+  border-color: #343a51;
+}
+:root[data-theme='dark'] .install-complete {
+  color: #74d6ac;
+}
 :root[data-theme='dark'] .field,
 :root[data-theme='dark'] .tool,
 :root[data-theme='dark'] .tab-selected,
@@ -528,7 +600,20 @@ button {
   background: #202537;
   border-color: #343a51;
 }
+:root[data-theme='dark'] .alert-popup-notice {
+  background: #302d50;
+  color: #d3ceff;
+}
+:root[data-theme='dark'] .alert-popup-error {
+  background: #492b38;
+  color: #ffc1cb;
+}
 @media (max-width: 760px) {
+  .alert-stack {
+    top: max(12px, env(safe-area-inset-top));
+    right: max(12px, env(safe-area-inset-right));
+    width: calc(100vw - 24px);
+  }
   .topbar {
     height: 60px;
     padding: 0 14px;
@@ -574,7 +659,7 @@ button {
     font-weight: 700;
   }
   .canvas-panel {
-    min-height: calc(100dvh - 84px);
+    min-height: 0;
   }
   .canvas-toolbar {
     align-content: flex-start;
@@ -598,9 +683,6 @@ button {
   }
   .canvas-tools .tool {
     flex: 0 0 auto;
-  }
-  .canvas-surface {
-    min-height: 320px;
   }
   .modal-backdrop {
     align-items: end;

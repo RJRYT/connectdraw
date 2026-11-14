@@ -23,7 +23,7 @@ import { api } from './services/api';
 import { useSession } from './stores/session';
 import { Canvas } from './canvas/Canvas';
 import type { DrawingOperation } from '@connectdraw/shared-types';
-import { InstallPwaButton } from './components/InstallPwaButton';
+import { InstallPwaButton, usePwaInstall } from './components/InstallPwaButton';
 
 type RestoredSession = {
   token: string;
@@ -31,8 +31,45 @@ type RestoredSession = {
 };
 let sessionRestorePromise: Promise<RestoredSession> | null = null;
 
+function AlertStack({
+  notice,
+  error,
+  onDismissNotice,
+  onDismissError,
+}: {
+  notice: string;
+  error: string;
+  onDismissNotice: () => void;
+  onDismissError: () => void;
+}) {
+  if (!notice && !error) return null;
+  return (
+    <div className="alert-stack">
+      {notice && (
+        <div className="alert-popup alert-popup-notice" role="status">
+          <BellRing size={17} />
+          <span>{notice}</span>
+          <button aria-label="Dismiss notification" onClick={onDismissNotice}>
+            <X size={16} />
+          </button>
+        </div>
+      )}
+      {error && (
+        <div className="alert-popup alert-popup-error" role="alert">
+          <WifiOff size={17} />
+          <span>{error}</span>
+          <button aria-label="Dismiss error" onClick={onDismissError}>
+            <X size={16} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const { token, user, setSession, clear } = useSession();
+  const pwaInstall = usePwaInstall();
   const [isRestoringSession, setIsRestoringSession] = useState(true);
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
@@ -378,7 +415,6 @@ export default function App() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
-            {error && <p className="text-sm text-rose-600">{error}</p>}
             <button className="primary w-full">
               {mode === 'login' ? 'Sign in' : 'Create account'}
             </button>
@@ -393,9 +429,14 @@ export default function App() {
                 {mode === 'login' ? 'Create an account' : 'Sign in'}
               </button>
             </p>
-            <InstallPwaButton />
           </div>
         </section>
+        <AlertStack
+          notice={notice}
+          error={error}
+          onDismissNotice={() => setNotice('')}
+          onDismissError={() => setError('')}
+        />
       </main>
     );
   return (
@@ -411,7 +452,6 @@ export default function App() {
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <InstallPwaButton compact />
           <button
             className="partner-status"
             title={
@@ -492,15 +532,6 @@ export default function App() {
           </div>
         </aside>
         <main className="workspace">
-          {notice && (
-            <div className="notice" role="status">
-              <BellRing size={17} />
-              <span>{notice}</span>
-              <button aria-label="Dismiss notification" onClick={() => setNotice('')}>
-                <X size={16} />
-              </button>
-            </div>
-          )}
           {tab === 'connections' ? (
             <section className="empty-state">
               <Users size={36} />
@@ -531,7 +562,7 @@ export default function App() {
                           Open room
                         </button>
                         <button className="primary" onClick={() => nudge(room._id)}>
-                          <BellRing size={16} /> Nudge
+                          <BellRing size={16} />
                         </button>
                         <button
                           className="tool text-rose-600"
@@ -629,6 +660,7 @@ export default function App() {
                   </button>
                 </div>
               </div>
+              <InstallPwaButton install={pwaInstall} />
             </section>
           ) : !roomId ? (
             <section className="empty-state">
@@ -663,17 +695,9 @@ export default function App() {
                   </p>
                 </div>
                 <button className="tool" onClick={() => nudge(roomId)}>
-                  <BellRing size={16} /> Nudge
+                  <BellRing size={16} />
                 </button>
               </div>
-              {error && (
-                <div className="mb-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">
-                  {error}
-                  <button className="ml-3 underline" onClick={() => setError('')}>
-                    Dismiss
-                  </button>
-                </div>
-              )}
               <div className="flex min-h-0 flex-1 flex-col gap-3">
                 <Canvas
                   key={roomId}
@@ -926,6 +950,12 @@ export default function App() {
           </section>
         </div>
       )}
+      <AlertStack
+        notice={notice}
+        error={error}
+        onDismissNotice={() => setNotice('')}
+        onDismissError={() => setError('')}
+      />
     </div>
   );
 }

@@ -127,7 +127,9 @@ export function attachSockets(http: HttpServer) {
         });
       }
     });
-    socket.on('disconnect', () => {
+    // `disconnecting` runs while `socket.rooms` still contains the rooms that need
+    // a presence update. At `disconnect`, Socket.IO has already cleared them.
+    socket.on('disconnecting', () => {
       const remaining = (onlineConnections.get(userId) || 1) - 1;
       if (remaining > 0) return onlineConnections.set(userId, remaining);
       onlineConnections.delete(userId);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Brush, Eraser, Highlighter, Pencil, PenLine, Redo2, Trash2, Undo2 } from 'lucide-react';
+import { Brush, Eraser, Highlighter, Pencil, PenLine, Redo2, Trash2, Undo2, X } from 'lucide-react';
 import type { DrawingOperation, Point, ToolKind } from '@connectdraw/shared-types';
 export type CanvasTool = ToolKind;
 type Props = {
@@ -40,6 +40,7 @@ export function Canvas({
   const [width, setWidth] = useState(4);
   const [undoStack, setUndoStack] = useState<Stroke[][]>([]);
   const [redoStack, setRedoStack] = useState<Stroke[][]>([]);
+  const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false);
   useEffect(() => {
     strokes.current = [];
     seenOperations.current = new Set();
@@ -202,11 +203,11 @@ export function Canvas({
     onOperation({ id: crypto.randomUUID(), roomId, userId, type: 'undo' });
   };
   const clear = () => {
-    if (!confirm('Clear the shared canvas for everyone?')) return;
     setUndoStack((v) => [...v, strokes.current.map((s) => ({ ...s, points: [...s.points] }))]);
     strokes.current = [];
     redraw();
     onOperation({ id: crypto.randomUUID(), roomId, userId, type: 'clear' });
+    setIsClearConfirmOpen(false);
   };
   return (
     <div className="canvas-panel flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -277,7 +278,7 @@ export function Canvas({
         </button>
         <button
           className="tool text-rose-600"
-          onClick={clear}
+          onClick={() => setIsClearConfirmOpen(true)}
           aria-label="Clear canvas"
           title="Clear canvas"
         >
@@ -295,6 +296,43 @@ export function Canvas({
           if (e.buttons === 0) end();
         }}
       />
+      {isClearConfirmOpen && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onMouseDown={() => setIsClearConfirmOpen(false)}
+        >
+          <section
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="clear-canvas-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="clear-canvas-title">Clear the shared canvas?</h2>
+                <p>This clears the canvas for both you and your partner.</p>
+              </div>
+              <button
+                className="icon-btn"
+                aria-label="Close"
+                onClick={() => setIsClearConfirmOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button className="tool" onClick={() => setIsClearConfirmOpen(false)}>
+                Cancel
+              </button>
+              <button className="primary bg-rose-600 hover:bg-rose-700" onClick={clear}>
+                Clear canvas
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
