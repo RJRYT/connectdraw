@@ -42,6 +42,7 @@ export function Canvas({
   const [width, setWidth] = useState(4);
   const [undoStack, setUndoStack] = useState<Stroke[][]>([]);
   const [redoStack, setRedoStack] = useState<Stroke[][]>([]);
+  const [hasCanvasContent, setHasCanvasContent] = useState(false);
   const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false);
   const [clearOverlay, setClearOverlay] = useState<string | null>(null);
   useEffect(() => {
@@ -53,6 +54,7 @@ export function Canvas({
     active.current = null;
     setUndoStack([]);
     setRedoStack([]);
+    setHasCanvasContent(false);
     setClearOverlay(null);
   }, [roomId]);
   const redraw = useCallback(() => {
@@ -123,6 +125,7 @@ export function Canvas({
     redoHistory.current = [];
     active.current = null;
     updateHistory();
+    setHasCanvasContent(false);
     redraw();
   }, [redraw]);
   useEffect(() => {
@@ -152,15 +155,18 @@ export function Canvas({
           opacity: op.style.opacity,
           userId: op.userId,
         });
+        setHasCanvasContent(true);
         updateHistory();
       } else if (op.type === 'undo' && undoHistory.current.length) {
         redoHistory.current.push(snapshot());
         strokes.current = undoHistory.current.pop()!;
+        setHasCanvasContent(strokes.current.length > 0);
         updateHistory();
         redraw();
       } else if (op.type === 'redo' && redoHistory.current.length) {
         undoHistory.current.push(snapshot());
         strokes.current = redoHistory.current.pop()!;
+        setHasCanvasContent(strokes.current.length > 0);
         updateHistory();
         redraw();
       }
@@ -180,6 +186,7 @@ export function Canvas({
         opacity: preview.opacity,
       });
     }
+    setHasCanvasContent(strokes.current.length > 0 || previews.current.size > 0);
     redraw();
   }, [remotePreviews, roomId, userId, redraw]);
   const point = (e: React.PointerEvent<HTMLCanvasElement>): Point => {
@@ -205,6 +212,7 @@ export function Canvas({
       userId,
     };
     strokes.current.push(active.current);
+    setHasCanvasContent(true);
     redraw();
   };
   const move = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -253,6 +261,7 @@ export function Canvas({
     if (!undoHistory.current.length) return;
     redoHistory.current.push(snapshot());
     strokes.current = undoHistory.current.pop()!;
+    setHasCanvasContent(strokes.current.length > 0);
     updateHistory();
     redraw();
     const operation = { id: crypto.randomUUID(), roomId, userId, type: 'undo' as const };
@@ -263,6 +272,7 @@ export function Canvas({
     if (!redoHistory.current.length) return;
     undoHistory.current.push(snapshot());
     strokes.current = redoHistory.current.pop()!;
+    setHasCanvasContent(strokes.current.length > 0);
     updateHistory();
     redraw();
     const operation = { id: crypto.randomUUID(), roomId, userId, type: 'redo' as const };
@@ -270,6 +280,7 @@ export function Canvas({
     onOperation(operation);
   };
   const clear = () => {
+    if (!hasCanvasContent) return;
     animateClear();
     const operation = { id: crypto.randomUUID(), roomId, userId, type: 'clear' as const };
     seenOperations.current.add(operation.id);
@@ -285,8 +296,9 @@ export function Canvas({
               key={t}
               onClick={() => setTool(t)}
               className={`tool ${tool === t ? 'tool-active' : ''}`}
-              title={t}
-              aria-label={t}
+              title={`${t[0].toUpperCase()}${t.slice(1)} tool`}
+              aria-label={`${t[0].toUpperCase()}${t.slice(1)} tool`}
+              aria-pressed={tool === t}
             >
               {t === 'pen' ? (
                 <PenLine size={18} />
@@ -346,6 +358,7 @@ export function Canvas({
           onClick={() => setIsClearConfirmOpen(true)}
           aria-label="Clear canvas"
           title="Clear canvas"
+          disabled={!hasCanvasContent}
         >
           <Trash2 size={18} />
         </button>

@@ -105,6 +105,7 @@ export default function App() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [unreadChats, setUnreadChats] = useState(0);
+  const [chatPreview, setChatPreview] = useState<any | null>(null);
   const [messages, setMessages] = useState<any[]>([]);
   const [message, setMessage] = useState('');
   const [ops, setOps] = useState<DrawingOperation[]>([]);
@@ -217,7 +218,10 @@ export default function App() {
         api.get(`/rooms/${roomId}/messages`).then((r) => setMessages(r.data || []));
       }
     });
-    s.on('disconnect', () => setConnected(false));
+    s.on('disconnect', () => {
+      setConnected(false);
+      setPresence({});
+    });
     s.on('drawing:operation', (op: DrawingOperation) => {
       setOps((v) =>
         [...v.filter((current) => current.id !== op.id), op].sort((a, b) => a.seq - b.seq),
@@ -240,7 +244,17 @@ export default function App() {
     });
     s.on('chat:new-message', (m) => {
       setMessages((v) => [...v, m]);
-      if (m.senderId !== user?.id && tab !== 'chat') setUnreadChats((count) => count + 1);
+      if (m.senderId !== user?.id && tab !== 'chat') {
+        setUnreadChats((count) => count + 1);
+        const sender = rooms
+          .flatMap((room) => room.participants || [])
+          .find((person: any) => String(person._id || person) === String(m.senderId));
+        setChatPreview({
+          id: m._id || m.id || `${m.senderId}-${m.createdAt}`,
+          sender: sender?.displayName || 'Your partner',
+          body: m.body,
+        });
+      }
     });
     s.on('room:error', (e) => setError(e.message));
     s.on('room:joined', (event) => {
@@ -301,6 +315,11 @@ export default function App() {
       setSocket(null);
     };
   }, [token, roomId, rooms, tab, user?.id]);
+  useEffect(() => {
+    if (!chatPreview || tab === 'chat') return;
+    const timeout = window.setTimeout(() => setChatPreview(null), 6000);
+    return () => window.clearTimeout(timeout);
+  }, [chatPreview, tab]);
   useEffect(() => {
     setOps([]);
     setPreviews([]);
@@ -457,6 +476,7 @@ export default function App() {
   const activeRoom = rooms[0];
   const partner = activeRoom ? partnerForRoom(activeRoom) : null;
   const connectedPartnerId = String(partner?._id || partner || '');
+  const isPartnerOnline = !!partner && !!presence[connectedPartnerId];
   if (!token && isRestoringSession)
     return (
       <main className="auth-shell">
@@ -558,21 +578,31 @@ export default function App() {
         </div>
         <div className="flex items-center gap-3">
           <button
-            className="partner-status"
+            className={`partner-status ${partner ? (isPartnerOnline ? 'partner-status-online' : 'partner-status-offline') : 'partner-status-empty'}`}
             title={
               partner
-                ? `${partner.displayName} is ${presence[connectedPartnerId] ? 'online' : 'offline'}`
+                ? `${partner.displayName} is ${isPartnerOnline ? 'online' : 'offline'}`
                 : 'No partner connected'
             }
+            aria-label={
+              partner
+                ? `${partner.displayName}, ${isPartnerOnline ? 'online' : 'offline'}`
+                : 'No partner connected'
+            }
+            onClick={() => setTab('connections')}
           >
             {partner ? (
               <>
-                <span className={`status-dot ${presence[connectedPartnerId] ? 'online' : ''}`} />{' '}
-                {partner.displayName}
+                <span className={`status-dot ${isPartnerOnline ? 'online' : ''}`} />
+                <span className="partner-status-name">{partner.displayName}</span>
+                <span className="partner-status-label">
+                  {isPartnerOnline ? 'Online' : 'Offline'}
+                </span>
               </>
             ) : (
               <>
-                <WifiOff size={15} /> No partner
+                <WifiOff size={15} />
+                <span className="partner-status-label">No partner</span>
               </>
             )}
           </button>
@@ -861,17 +891,34 @@ export default function App() {
         </main>
       </div>
       {roomId && (
-        <button
-          className="chat-fab"
-          aria-label="Open chat"
-          onClick={() => {
-            setTab((current) => (current === 'chat' ? 'canvas' : 'chat'));
-            setUnreadChats(0);
-          }}
-        >
-          <MessageCircle size={22} />
-          {unreadChats > 0 && <span>{unreadChats > 9 ? '9+' : unreadChats}</span>}
-        </button>
+        <>
+          {chatPreview && tab !== 'chat' && (
+            <button
+              className="chat-message-preview"
+              onClick={() => {
+                setTab('chat');
+                setUnreadChats(0);
+                setChatPreview(null);
+              }}
+              aria-label={`Open chat. ${chatPreview.sender} says: ${chatPreview.body}`}
+            >
+              <span className="chat-message-preview-sender">{chatPreview.sender}</span>
+              <span className="chat-message-preview-body">{chatPreview.body}</span>
+            </button>
+          )}
+          <button
+            className="chat-fab"
+            aria-label="Open chat"
+            onClick={() => {
+              setTab((current) => (current === 'chat' ? 'canvas' : 'chat'));
+              setUnreadChats(0);
+              setChatPreview(null);
+            }}
+          >
+            <MessageCircle size={22} />
+            {unreadChats > 0 && <span>{unreadChats > 9 ? '9+' : unreadChats}</span>}
+          </button>
+        </>
       )}
       {profileOpen && (
         <section className="profile-popover" role="dialog" aria-label="Profile and settings">
