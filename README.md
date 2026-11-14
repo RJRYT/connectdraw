@@ -1,131 +1,160 @@
-# ConnectDraw — Collaborative Drawing PWA
+# ConnectDraw
 
-ConnectDraw is a web-only, installable Progressive Web App for private real-time collaborative drawing and chat. Two participants share a canvas, see each other's completed strokes, and exchange room messages. The browser application can be installed on supported desktop and mobile browsers and caches its app shell for offline reopening.
+ConnectDraw is a browser-based collaborative drawing and chat app. People pair in a private room,
+draw together on a shared canvas, see presence updates, and exchange messages. The React client is
+also a Progressive Web App (PWA) with install support and an offline app shell.
 
-> **Scope:** ConnectDraw is a browser/PWA project. There is no native Android/iOS application, Capacitor project, home-screen widget, Redis service, Firebase integration, or MinIO/object-storage dependency.
+## Project structure
 
-## Technology stack
+```text
+.
+|-- apps/
+|   |-- client/                 React, Vite, canvas, chat UI, and PWA assets
+|   |   |-- public/             Manifest, service worker, offline page, and icons
+|   |   `-- src/
+|   |       |-- canvas/         Shared drawing canvas and coordinate tests
+|   |       |-- components/     Reusable UI, including PWA install controls
+|   |       |-- services/       HTTP client
+|   |       `-- stores/         Client session state
+|   `-- server/                 Express API and Socket.IO server
+|       `-- src/
+|           |-- config/         Environment configuration
+|           |-- middleware/     Authentication middleware
+|           |-- models/         MongoDB/Mongoose models
+|           |-- routes/         HTTP API routes
+|           `-- sockets/        Realtime collaboration events
+|-- packages/
+|   `-- shared-types/           Types shared by the client and server
+|-- docs/                       Architecture, deployment, PWA, and testing notes
+|-- Dockerfile                  Production image for the combined web app and server
+|-- docker-compose.yml          Server and MongoDB development/deployment stack
+`-- .env.example                Environment variable template
+```
 
-- **Web client:** React 18, Vite, TypeScript, Tailwind CSS, React Router, Zustand, TanStack Query, Lucide React
-- **Drawing:** HTML Canvas, Pointer Events, normalized coordinates, device-pixel-ratio-aware rendering
-- **Realtime:** Socket.IO client and Express Socket.IO server
-- **API:** Node.js, Express, TypeScript, Zod, JWT access tokens, HTTP-only refresh cookies
-- **Persistence:** MongoDB and Mongoose (including the authoritative drawing operation log and messages)
-- **PWA:** Web App Manifest, installable app icons, custom service worker, offline app-shell cache, update-safe asset caching
-- **Deployment:** Docker Compose, Express static hosting, MongoDB
+The client and server are npm workspaces. In production, the Express server serves the built
+client files, HTTP API, and Socket.IO from the same origin. Vercel/serverless deployment is not
+part of this project setup.
 
-## Prerequisites
+## Requirements
 
-- Node.js 22 or newer
-- npm 10 or newer
-- MongoDB 7 or newer (or Docker and Docker Compose)
-
-No Android SDK, Java, Gradle, Redis, MinIO, Firebase credentials, or cloud storage account is required.
+- Node.js 22 or newer and npm 10 or newer
+- MongoDB 7 or newer, or Docker with Docker Compose
 
 ## Local development
 
 1. Install dependencies from the repository root:
 
-   ```bash
+   ```sh
    npm install
    ```
 
-2. Copy `.env.example` to `.env` and replace both JWT secrets with long, random values:
+2. Create a local environment file and replace the example JWT secrets:
 
-   ```bash
+   ```sh
    cp .env.example .env
    ```
 
-3. Start MongoDB locally, then start both workspaces:
+3. Start MongoDB, then start the client and API:
 
-   ```bash
+   ```sh
    npm run dev
    ```
 
-4. Open `http://localhost:5173`.
+4. Open [http://localhost:5173](http://localhost:5173).
 
-Vite proxies `/api` and `/socket.io` to the Express API at `http://localhost:4000`. The browser client uses same-origin URLs, so a separate production socket URL is not needed.
+Vite serves the development client and proxies `/api` and `/socket.io` to the Express server at
+`http://localhost:4000`.
 
-## Docker Compose
+## Production with Docker Compose
 
-Create `.env` from `.env.example`, then run:
+Create `.env` from `.env.example`, configure strong JWT secrets, then run:
 
-```bash
+```sh
 docker compose up --build
 ```
 
-Open `http://localhost:8080`. Compose starts MongoDB and one Express service that serves both the API and the built web/PWA client. MongoDB data is kept in the `mongo_data` volume.
+Open [http://localhost:8080](http://localhost:8080). Compose runs MongoDB and a single Express
+service. The root `Dockerfile` builds the shared types, client, and server, then packages the
+client's static files with the server. MongoDB data is stored in the `mongo_data` volume.
 
-To stop the stack:
+Set `DOCKER_CLIENT_ORIGIN` to the exact public origin if it differs from
+`http://localhost:8080`. To stop the services, run `docker compose down`. To also remove the
+database volume, run `docker compose down -v`.
 
-```bash
-docker compose down
-```
+### Running the production build without Docker
 
-To remove the local database volume as well (destructive):
+After configuring the environment and providing a reachable MongoDB instance:
 
-```bash
-docker compose down -v
-```
-
-## PWA installation and offline behavior
-
-ConnectDraw includes:
-
-- `apps/client/public/manifest.webmanifest` — app identity, launch URL, display mode, colors, and icon declarations
-- `apps/client/public/service-worker.js` — app-shell and static asset caching
-- `apps/client/public/icons/` — 192px, 512px, maskable, and Apple touch icons
-- Install metadata in `apps/client/index.html`
-- Service worker registration in `apps/client/src/pwa.ts`
-- An install button when the browser provides the `beforeinstallprompt` event
-
-Serve the site over **HTTPS** in production (or `localhost` during development). After the first successful visit and service-worker installation, the PWA can reopen its cached application shell while offline. Authentication, room loading, drawing synchronization, and messaging still require an internet connection; private API and Socket.IO traffic are deliberately excluded from the service-worker cache.
-
-For a production-mode local PWA test (the service worker is intentionally disabled in Vite development mode), run `npm run build -w apps/client` and then `npm run preview -w apps/client`; open `http://localhost:4173`. Read [docs/PWA.md](docs/PWA.md) for browser installation, manifest, service-worker lifecycle, cache strategy, testing, and troubleshooting.
-
-## Build, typecheck, and tests
-
-```bash
-npm run typecheck
+```sh
 npm run build
-npm test
 ```
 
-The web build is emitted to `apps/client/dist`; the API build is emitted to `apps/server/dist`. The production server expects both build outputs and serves the client files alongside the API.
+Run the server with `NODE_ENV=production` and the required environment variables. It serves the
+client from `apps/client/dist` and listens on `PORT` (default `4000`). Put production deployments
+behind HTTPS; secure refresh cookies and PWA service workers require a secure origin.
 
 ## Environment variables
 
-See `.env.example`.
+Copy `.env.example` for local development. Set production secrets through the deployment
+environment rather than committing them.
 
-| Variable             | Purpose                                                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`           | `development`, `test`, or `production`                                                                  |
-| `PORT`               | Server port (default `4000`)                                                                            |
-| `CLIENT_ORIGIN`      | Exact browser origin allowed by CORS                                                                    |
-| `MONGODB_URI`        | MongoDB connection string                                                                               |
-| `JWT_ACCESS_SECRET`  | Secret for short-lived access JWTs                                                                      |
-| `JWT_REFRESH_SECRET` | Reserved refresh-token signing secret; current refresh tokens are random opaque values stored as hashes |
-| `COOKIE_SECURE`      | Set `true` behind HTTPS in production                                                                   |
-| `VITE_API_URL`       | Browser API base path; defaults to `/api`                                                               |
+| Variable | Purpose |
+| --- | --- |
+| `NODE_ENV` | Runtime mode: `development`, `test`, or `production` |
+| `PORT` | Express/Socket.IO listening port; defaults to `4000` |
+| `CLIENT_ORIGIN` | Exact browser origin allowed by CORS and Socket.IO |
+| `DOCKER_CLIENT_ORIGIN` | Docker Compose override for the public/browser origin |
+| `MONGODB_URI` | MongoDB connection string |
+| `JWT_ACCESS_SECRET` | Secret used to sign short-lived access tokens |
+| `JWT_REFRESH_SECRET` | Reserved refresh-token signing secret; refresh tokens are currently random opaque values stored as hashes |
+| `COOKIE_SECURE` | Set to `true` when serving over HTTPS |
+| `VITE_API_URL` | Client API base path; defaults to the same-origin `/api` |
 
-For Docker Compose, the browser origin is `http://localhost:8080` by default. Set `DOCKER_CLIENT_ORIGIN` when hosting it at a different origin.
+## Build, typecheck, and tests
 
-## Production deployment
+Run from the repository root:
 
-1. Set strong independent JWT secrets through a secret manager.
-2. Set `NODE_ENV=production` and `COOKIE_SECURE=true`.
-3. Set `DOCKER_CLIENT_ORIGIN` to the exact public HTTPS site origin when using Docker Compose.
-4. Configure MongoDB authentication, network access restrictions, backups, and monitoring.
-5. Terminate TLS at a trusted reverse proxy. Preserve WebSocket upgrade headers for `/socket.io/`.
-6. The production server serves the web app, API, and Socket.IO under one origin, avoiding cross-site cookie and CORS complexity.
-7. Verify the production origin's manifest, icon URLs, and service-worker scope.
+```sh
+npm run build
+npm run typecheck
+npm test
+```
 
-See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and [docs/PWA.md](docs/PWA.md).
+The client build is written to `apps/client/dist`; the server build is written to
+`apps/server/dist`. The build script compiles shared types and the client before the server.
 
-## Current implementation boundaries
+For a local production-mode PWA preview, build the client and run:
 
-The current implementation baseline includes registration/login with refresh cookies, profile endpoints, private room creation/listing, room-authorized Socket.IO joins, persisted drawing operations, room chat, a pointer-based canvas, and a web PWA shell.
+```sh
+npm run build -w apps/client
+npm run preview -w apps/client
+```
 
-The application is **not yet a complete production-certified release**. The connection invitation lifecycle, robust collaborative undo/rebase, live stroke batching, snapshot generation/compaction, message attachments/read receipts, web push notifications, full two-browser end-to-end suite, load testing, and independent security review remain incomplete. The current drawing log is MongoDB-backed; no external object store is configured. Offline support is for the application shell and static assets, not offline collaboration or queued writes.
+Then open [http://localhost:4173](http://localhost:4173). The Vite preview is for checking the
+client shell; use the combined production server to test API and Socket.IO behavior.
 
-See [BUILD-STATUS.md](BUILD-STATUS.md), [docs/TESTING.md](docs/TESTING.md), and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for verified checks and limitations.
+## PWA behavior
+
+The PWA manifest, root-scoped service worker, offline page, and install icons are in
+`apps/client/public`. The service worker caches the app shell and static assets, not authenticated
+API data or Socket.IO traffic. Drawing, chat, authentication, and room data need a network
+connection.
+
+Browser install prompts vary. Chromium browsers may provide an in-app install prompt; Safari and
+some other browsers use the browser's own install or "Add to Home Screen" menu. See
+[docs/PWA.md](docs/PWA.md) for install and service-worker details.
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Deployment](docs/DEPLOYMENT.md)
+- [PWA](docs/PWA.md)
+- [Testing](docs/TESTING.md)
+
+## Current limitations
+
+The current implementation provides account registration and login, profile settings, private
+rooms, realtime presence, collaborative drawing, room chat, and a PWA shell. It is not a
+production-certified release. Advanced collaborative undo/rebase, drawing-log compaction,
+attachments, read receipts, push notifications, and a full two-browser end-to-end suite are not
+implemented.
