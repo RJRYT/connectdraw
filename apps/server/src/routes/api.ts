@@ -136,15 +136,28 @@ api.patch('/users/me', auth, async (req, res, next) => {
 api.post('/rooms', auth, async (req, res, next) => {
   try {
     const participantIds = z.array(z.string()).min(1).max(1).parse(req.body.participantIds);
+    if (participantIds[0] === req.userId)
+      return res.status(400).json({ error: 'You cannot create a room with yourself' });
+    const partner = await User.exists({ _id: participantIds[0] });
+    if (!partner) return res.status(404).json({ error: 'That user was not found' });
+    const existing = await Room.findOne({
+      participants: { $all: [req.userId, participantIds[0]] },
+    });
+    if (existing)
+      return res.status(409).json({ error: 'You already have a room with this partner' });
     const room = await Room.create({ participants: [req.userId, ...participantIds] });
+    await room.populate('participants', 'username displayName avatarUrl');
     res.status(201).json(room);
   } catch (e) {
     next(e);
   }
 });
-api.get('/rooms', auth, async (req, res) =>
-  res.json(await Room.find({ participants: req.userId }).sort({ updatedAt: -1 })),
-);
+api.get('/rooms', auth, async (req, res) => {
+  const rooms = await Room.find({ participants: req.userId })
+    .populate('participants', 'username displayName avatarUrl')
+    .sort({ updatedAt: -1 });
+  res.json(rooms);
+});
 api.get('/rooms/:id', auth, async (req, res) => {
   const room = await Room.findOne({ _id: req.params.id, participants: req.userId });
   if (!room) return res.status(404).json({ error: 'Room not found' });

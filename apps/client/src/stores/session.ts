@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 type Session = {
   token: string | null;
-  user: { id: string; username: string; displayName: string } | null;
+  user: { id: string; username: string; displayName: string; avatarUrl?: string } | null;
   setSession: (token: string, user: Session['user']) => void;
   clear: () => void;
 };

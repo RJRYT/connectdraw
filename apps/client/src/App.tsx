@@ -12,6 +12,12 @@ import {
   X,
   Check,
   HeartHandshake,
+  BellRing,
+  Moon,
+  Sun,
+  UserRound,
+  Pencil,
+  Settings,
 } from 'lucide-react';
 import { api } from './services/api';
 import { useSession } from './stores/session';
@@ -21,7 +27,7 @@ import { InstallPwaButton } from './components/InstallPwaButton';
 
 type RestoredSession = {
   token: string;
-  user: { id: string; username: string; displayName: string };
+  user: { id: string; username: string; displayName: string; avatarUrl?: string };
 };
 let sessionRestorePromise: Promise<RestoredSession> | null = null;
 
@@ -38,13 +44,21 @@ export default function App() {
   const [partnerId, setPartnerId] = useState('');
   const [isCreatingRoom, setIsCreatingRoom] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [presence, setPresence] = useState<Record<string, boolean>>({});
+  const [notice, setNotice] = useState('');
+  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
+    localStorage.getItem('connectdraw-theme') === 'dark' ? 'dark' : 'light',
+  );
+  const [profileName, setProfileName] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
   const [messages, setMessages] = useState<any[]>([]);
   const [message, setMessage] = useState('');
   const [ops, setOps] = useState<DrawingOperation[]>([]);
   const [socket, setSocket] = useState<Socket | null>(null);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'canvas' | 'chat' | 'connections'>('canvas');
+  const [tab, setTab] = useState<'canvas' | 'chat' | 'connections' | 'settings'>('canvas');
   useEffect(() => {
     if (token) api.defaults.headers.common.Authorization = `Bearer ${token}`;
     else delete api.defaults.headers.common.Authorization;
@@ -62,7 +76,12 @@ export default function App() {
         });
         return {
           token: accessToken,
-          user: { id: me.data.id, username: me.data.username, displayName: me.data.displayName },
+          user: {
+            id: me.data.id,
+            username: me.data.username,
+            displayName: me.data.displayName,
+            avatarUrl: me.data.avatarUrl,
+          },
         } as RestoredSession;
       });
     }
@@ -82,6 +101,15 @@ export default function App() {
     };
   }, [token, setSession]);
   useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('connectdraw-theme', theme);
+  }, [theme]);
+  useEffect(() => {
+    if (!user) return;
+    setProfileName(user.displayName);
+    setAvatarUrl(user.avatarUrl || '');
+  }, [user]);
+  useEffect(() => {
     if (!token) return;
     api
       .get('/rooms')
@@ -89,25 +117,41 @@ export default function App() {
       .catch(() => {});
   }, [token]);
   useEffect(() => {
-    if (!token || !roomId) return;
+    if (!token) return;
     const s = io(window.location.origin, { auth: { token }, transports: ['websocket', 'polling'] });
     setSocket(s);
     s.on('connect', () => {
       setConnected(true);
-      s.emit('room:join', { roomId });
-      api.get(`/rooms/${roomId}/drawing`).then((r) => setOps(r.data.operations || []));
-      api.get(`/rooms/${roomId}/messages`).then((r) => setMessages(r.data || []));
+      rooms.forEach((room) => s.emit('room:join', { roomId: room._id }));
+      if (roomId) {
+        api.get(`/rooms/${roomId}/drawing`).then((r) => setOps(r.data.operations || []));
+        api.get(`/rooms/${roomId}/messages`).then((r) => setMessages(r.data || []));
+      }
     });
     s.on('disconnect', () => setConnected(false));
     s.on('drawing:operation', (op: DrawingOperation) => setOps((v) => [...v, op]));
     s.on('chat:new-message', (m) => setMessages((v) => [...v, m]));
     s.on('room:error', (e) => setError(e.message));
+    s.on('room:joined', (event) => {
+      setPresence((current) => ({
+        ...current,
+        ...Object.fromEntries((event.onlineUserIds || []).map((id: string) => [id, true])),
+      }));
+    });
+    s.on('presence:updated', ({ userId, status }) =>
+      setPresence((current) => ({ ...current, [userId]: status === 'online' })),
+    );
+    s.on('nudge:received', ({ fromUserId }) => {
+      const sender = rooms
+        .flatMap((room) => room.participants || [])
+        .find((person: any) => String(person._id) === fromUserId);
+      setNotice(`${sender?.displayName || 'Your partner'} nudged you to draw together.`);
+    });
     return () => {
-      s.emit('room:leave', { roomId });
       s.disconnect();
       setSocket(null);
     };
-  }, [token, roomId]);
+  }, [token, roomId, rooms]);
   useEffect(() => {
     setOps([]);
     setMessages([]);
@@ -169,6 +213,34 @@ export default function App() {
     setTab('canvas');
     setError('');
   };
+  const nudge = (id: string) =>
+    socket?.emit('nudge:send', { roomId: id }, (result: any) => {
+      if (result?.ok) setNotice('Nudge sent — your partner will see it in the app.');
+      else setError(result?.error || 'Could not send the nudge.');
+    });
+  const saveProfile = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSavingProfile(true);
+    try {
+      const response = await api.patch('/users/me', {
+        displayName: profileName,
+        ...(avatarUrl.trim() ? { avatarUrl: avatarUrl.trim() } : {}),
+      });
+      setSession(token!, {
+        id: user!.id,
+        username: user!.username,
+        displayName: response.data.displayName,
+        avatarUrl: response.data.avatarUrl,
+      });
+      setNotice('Profile saved.');
+    } catch (error: any) {
+      setError(error.response?.data?.error || 'Could not update your profile.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+  const partnerForRoom = (room: any) =>
+    (room.participants || []).find((person: any) => String(person._id || person) !== user?.id);
   if (!token && isRestoringSession)
     return (
       <main className="auth-shell">
@@ -304,15 +376,23 @@ export default function App() {
           <button className="nav-item" onClick={() => setTab('chat')}>
             <MessageCircle size={18} /> Messages
           </button>
+          <button
+            className={`nav-item ${tab === 'settings' ? 'nav-active' : ''}`}
+            onClick={() => setTab('settings')}
+          >
+            <Settings size={18} /> Profile & settings
+          </button>
           <div className="mt-6 flex items-center justify-between px-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
             Your rooms{' '}
-            <button
-              onClick={() => setIsCreatingRoom(true)}
-              title="Create room"
-              aria-label="Create room"
-            >
-              <Link2 size={15} />
-            </button>
+            {!rooms.length && (
+              <button
+                onClick={() => setIsCreatingRoom(true)}
+                title="Create room"
+                aria-label="Create room"
+              >
+                <Link2 size={15} />
+              </button>
+            )}
           </div>
           <div className="mt-2 space-y-1">
             {rooms.map((r) => (
@@ -334,11 +414,59 @@ export default function App() {
           </div>
         </aside>
         <main className="workspace">
+          {notice && (
+            <div className="notice" role="status">
+              <BellRing size={17} />
+              <span>{notice}</span>
+              <button aria-label="Dismiss notification" onClick={() => setNotice('')}>
+                <X size={16} />
+              </button>
+            </div>
+          )}
           {tab === 'connections' ? (
             <section className="empty-state">
               <Users size={36} />
-              <h2>Connections</h2>
-              <p>Connect with someone by sharing your account ID.</p>
+              <h2>{rooms.length ? 'Your connection' : 'Connections'}</h2>
+              {rooms.length ? (
+                rooms.map((room) => {
+                  const partner = partnerForRoom(room);
+                  const partnerId = String(partner?._id || partner || '');
+                  return (
+                    <div className="partner-card" key={room._id}>
+                      <div className="partner-avatar">
+                        {partner?.avatarUrl ? (
+                          <img src={partner.avatarUrl} alt="" />
+                        ) : (
+                          (partner?.displayName || '?').slice(0, 1).toUpperCase()
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1 text-left">
+                        <strong>{partner?.displayName || 'Shared partner'}</strong>
+                        <span
+                          className={`presence ${presence[partnerId] ? 'presence-online' : ''}`}
+                        >
+                          {presence[partnerId] ? 'Online now' : 'Offline'}
+                        </span>
+                      </div>
+                      <div className="flex gap-2">
+                        <button className="tool" onClick={() => selectRoom(room._id)}>
+                          Open room
+                        </button>
+                        <button className="primary" onClick={() => nudge(room._id)}>
+                          <BellRing size={16} /> Nudge
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <>
+                  <p>Connect with someone by sharing your account ID.</p>
+                  <button className="primary" onClick={() => setIsCreatingRoom(true)}>
+                    Add a connection
+                  </button>
+                </>
+              )}
               <p className="select-all rounded-lg bg-slate-100 px-3 py-2 font-mono text-xs">
                 Your user ID: {user?.id}
               </p>
@@ -354,6 +482,69 @@ export default function App() {
               <button className="text-sm text-brand" onClick={() => setTab('canvas')}>
                 Back to rooms
               </button>
+            </section>
+          ) : tab === 'settings' ? (
+            <section className="settings-panel">
+              <div className="settings-heading">
+                <UserRound size={26} />
+                <div>
+                  <h1>Profile & settings</h1>
+                  <p>Update how your partner sees you and choose your preferred appearance.</p>
+                </div>
+              </div>
+              <form onSubmit={saveProfile} className="settings-form">
+                <label>
+                  Display name
+                  <input
+                    className="field"
+                    value={profileName}
+                    onChange={(event) => setProfileName(event.target.value)}
+                    maxLength={60}
+                    required
+                  />
+                </label>
+                <label>
+                  Avatar image URL <span>(optional)</span>
+                  <input
+                    className="field"
+                    value={avatarUrl}
+                    onChange={(event) => setAvatarUrl(event.target.value)}
+                    placeholder="https://example.com/avatar.png"
+                    type="url"
+                  />
+                </label>
+                <button className="primary" disabled={savingProfile}>
+                  {savingProfile ? (
+                    'Saving…'
+                  ) : (
+                    <>
+                      <Pencil size={16} /> Save profile
+                    </>
+                  )}
+                </button>
+              </form>
+              <div className="theme-choice">
+                <div>
+                  <h2>Appearance</h2>
+                  <p>Choose the color theme for this device.</p>
+                </div>
+                <div className="theme-toggle">
+                  <button
+                    type="button"
+                    className={theme === 'light' ? 'selected' : ''}
+                    onClick={() => setTheme('light')}
+                  >
+                    <Sun size={16} /> Light
+                  </button>
+                  <button
+                    type="button"
+                    className={theme === 'dark' ? 'selected' : ''}
+                    onClick={() => setTheme('dark')}
+                  >
+                    <Moon size={16} /> Dark
+                  </button>
+                </div>
+              </div>
             </section>
           ) : !roomId ? (
             <section className="empty-state">
@@ -474,9 +665,12 @@ export default function App() {
           <Users size={18} />
           People
         </button>
-        <button onClick={() => setIsCreatingRoom(true)}>
-          <Link2 size={18} />
-          New room
+        <button
+          className={tab === 'settings' ? 'mobile-nav-active' : ''}
+          onClick={() => setTab('settings')}
+        >
+          <Settings size={18} />
+          Settings
         </button>
       </footer>
       {isCreatingRoom && (

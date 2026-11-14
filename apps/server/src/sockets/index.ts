@@ -4,6 +4,8 @@ import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { Room, DrawingOperationModel, Message } from '../models/index.js';
 export function attachSockets(http: HttpServer) {
+  const onlineConnections = new Map<string, number>();
+  const isOnline = (userId: string) => (onlineConnections.get(userId) || 0) > 0;
   const io = new Server(http, {
     cors: { origin: env.CLIENT_ORIGIN, credentials: true },
     maxHttpBufferSize: 1e6,
@@ -20,14 +22,19 @@ export function attachSockets(http: HttpServer) {
     }
   });
   io.on('connection', (socket) => {
+    const userId = String(socket.data.userId);
+    onlineConnections.set(userId, (onlineConnections.get(userId) || 0) + 1);
     socket.on('room:join', async ({ roomId }) => {
-      const room = await Room.findOne({ _id: roomId, participants: socket.data.userId });
+      const room = await Room.findOne({ _id: roomId, participants: userId });
       if (!room) return socket.emit('room:error', { message: 'Access denied' });
       socket.join(String(room._id));
-      socket.emit('room:joined', { roomId: String(room._id), version: room.version });
-      socket
-        .to(String(room._id))
-        .emit('presence:updated', { userId: socket.data.userId, status: 'online' });
+      const onlineUserIds = room.participants.map(String).filter(isOnline);
+      socket.emit('room:joined', {
+        roomId: String(room._id),
+        version: room.version,
+        onlineUserIds,
+      });
+      socket.to(String(room._id)).emit('presence:updated', { userId, status: 'online' });
     });
     socket.on('room:leave', ({ roomId }) => socket.leave(roomId));
     socket.on('drawing:operation', async (raw, ack) => {
@@ -84,7 +91,32 @@ export function attachSockets(http: HttpServer) {
           .to(String(room._id))
           .emit('chat:typing', { userId: socket.data.userId, typing: !!typing });
     });
-    socket.on('disconnect', () => {});
+    socket.on('nudge:send', async ({ roomId }, ack) => {
+      try {
+        const room = await Room.findOne({ _id: roomId, participants: userId });
+        if (!room) throw Error('Access denied');
+        socket.to(String(room._id)).emit('nudge:received', {
+          roomId: String(room._id),
+          fromUserId: userId,
+          createdAt: new Date().toISOString(),
+        });
+        ack?.({ ok: true });
+      } catch (error) {
+        ack?.({
+          ok: false,
+          error: error instanceof Error ? error.message : 'Could not send nudge',
+        });
+      }
+    });
+    socket.on('disconnect', () => {
+      const remaining = (onlineConnections.get(userId) || 1) - 1;
+      if (remaining > 0) return onlineConnections.set(userId, remaining);
+      onlineConnections.delete(userId);
+      for (const joinedRoomId of socket.rooms) {
+        if (joinedRoomId !== socket.id)
+          socket.to(joinedRoomId).emit('presence:updated', { userId, status: 'offline' });
+      }
+    });
   });
   return io;
 }
