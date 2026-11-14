@@ -5,6 +5,7 @@ import { env } from '../config/env.js';
 import { Room, DrawingOperationModel, Message } from '../models/index.js';
 export function attachSockets(http: HttpServer) {
   const onlineConnections = new Map<string, number>();
+  const operationQueues = new Map<string, Promise<void>>();
   const isOnline = (userId: string) => (onlineConnections.get(userId) || 0) > 0;
   const io = new Server(http, {
     cors: { origin: env.CLIENT_ORIGIN, credentials: true },
@@ -56,35 +57,88 @@ export function attachSockets(http: HttpServer) {
         socket.emit('room:error', { message: 'Live drawing preview failed' });
       }
     });
-    socket.on('drawing:operation', async (raw, ack) => {
-      try {
-        const v = raw as any;
-        const room = await Room.findOne({ _id: v.roomId, participants: socket.data.userId });
-        if (!room) throw Error('Access denied');
-        if (!['stroke', 'undo', 'redo', 'clear'].includes(v.type)) throw Error('Invalid operation');
-        if (v.type === 'stroke' && (!Array.isArray(v.points) || v.points.length > 2048))
-          throw Error('Invalid points');
-        const seq = room.version + 1;
-        const op = {
-          id: String(v.id),
-          roomId: room._id,
-          userId: socket.data.userId,
-          seq,
-          type: v.type,
-          strokeId: v.strokeId,
-          points: v.points,
-          style: v.style,
-          createdAt: new Date(),
-          canvasVersion: seq,
-        };
-        await DrawingOperationModel.create(op);
-        room.version = seq;
-        await room.save();
-        io.to(String(room._id)).emit('drawing:operation', op);
-        ack?.({ ok: true, seq });
-      } catch (e) {
-        ack?.({ ok: false, error: e instanceof Error ? e.message : 'Operation failed' });
-      }
+    socket.on('drawing:operation', (raw, ack) => {
+      const roomQueueKey = String((raw as any)?.roomId || '');
+      const previous = operationQueues.get(roomQueueKey) || Promise.resolve();
+      const current = previous
+        .catch(() => {})
+        .then(async () => {
+          try {
+            const v = raw as any;
+            const room = await Room.findOne({ _id: v.roomId, participants: socket.data.userId });
+            if (!room) throw Error('Access denied');
+            if (!['stroke', 'undo', 'redo', 'clear'].includes(v.type))
+              throw Error('Invalid operation');
+            const operationId = typeof v.id === 'string' ? v.id.trim() : '';
+            if (!operationId) throw Error('Invalid operation ID');
+            if (v.type === 'stroke' && (!Array.isArray(v.points) || v.points.length > 2048))
+              throw Error('Invalid points');
+            const existing = await DrawingOperationModel.findOne({ id: operationId });
+            if (existing) {
+              if (
+                String(existing.roomId) !== String(room._id) ||
+                String(existing.userId) !== String(socket.data.userId)
+              )
+                throw Error('Operation ID already used');
+              ack?.({ ok: true, seq: existing.seq });
+              return;
+            }
+            const updatedRoom = await Room.findOneAndUpdate(
+              { _id: room._id, participants: socket.data.userId },
+              { $inc: { version: 1 } },
+              { new: true },
+            ).select('version');
+            if (!updatedRoom) throw Error('Room not found');
+            const seq = updatedRoom.version;
+            if (v.type === 'clear') {
+              await Room.updateOne({ _id: room._id }, { $max: { lastClearSeq: seq } });
+              await DrawingOperationModel.deleteMany({ roomId: room._id, seq: { $lt: seq } });
+            }
+            const op = {
+              id: operationId,
+              roomId: room._id,
+              userId: socket.data.userId,
+              seq,
+              type: v.type,
+              strokeId: v.strokeId,
+              points: v.points,
+              style: v.style,
+              createdAt: new Date(),
+              canvasVersion: seq,
+            };
+            await DrawingOperationModel.create(op);
+            const currentRoom = await Room.findById(room._id).select('lastClearSeq');
+            if (!currentRoom || (v.type !== 'clear' && seq <= currentRoom.lastClearSeq)) {
+              await DrawingOperationModel.deleteOne({ id: operationId });
+              ack?.({ ok: false, error: 'Room no longer exists' });
+              return;
+            }
+            io.to(String(room._id)).emit('drawing:operation', op);
+            ack?.({ ok: true, seq });
+          } catch (e) {
+            if (typeof e === 'object' && e !== null && 'code' in e && e.code === 11000) {
+              const operationId =
+                typeof (raw as any)?.id === 'string' ? (raw as any).id.trim() : '';
+              const existing = operationId
+                ? await DrawingOperationModel.findOne({ id: operationId })
+                : null;
+              if (
+                existing &&
+                String(existing.roomId) === String((raw as any)?.roomId) &&
+                String(existing.userId) === String(socket.data.userId)
+              ) {
+                ack?.({ ok: true, seq: existing.seq });
+                return;
+              }
+            }
+            ack?.({ ok: false, error: e instanceof Error ? e.message : 'Operation failed' });
+          }
+        });
+      operationQueues.set(roomQueueKey, current);
+      const clearQueue = () => {
+        if (operationQueues.get(roomQueueKey) === current) operationQueues.delete(roomQueueKey);
+      };
+      void current.then(clearQueue, clearQueue);
     });
     socket.on('chat:message', async ({ roomId, body }, ack) => {
       try {

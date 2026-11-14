@@ -8,6 +8,8 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { rateLimit } from 'express-rate-limit';
 import mongoose from 'mongoose';
+import { User } from './models/index.js';
+import { generateUserCode } from './utils/user-code.js';
 import { env } from './config/env.js';
 import { api } from './routes/api.js';
 import { attachSockets } from './sockets/index.js';
@@ -67,4 +69,35 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
 const server = http.createServer(app);
 app.set('io', attachSockets(server));
 await mongoose.connect(env.MONGODB_URI);
+await User.init();
+for await (const user of User.find({ userCode: { $exists: false } })
+  .select('_id')
+  .lean()
+  .cursor()) {
+  let assigned = false;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      const result = await User.updateOne(
+        { _id: user._id, userCode: { $exists: false } },
+        { $set: { userCode: generateUserCode() } },
+      );
+      assigned = result.matchedCount === 0 || result.modifiedCount === 1;
+      break;
+    } catch (error) {
+      if (
+        typeof error !== 'object' ||
+        error === null ||
+        !('code' in error) ||
+        error.code !== 11000 ||
+        !('keyPattern' in error) ||
+        typeof error.keyPattern !== 'object' ||
+        error.keyPattern === null ||
+        !('userCode' in error.keyPattern) ||
+        attempt === 4
+      )
+        throw error;
+    }
+  }
+  if (!assigned) throw new Error(`Could not assign a connection code to user ${user._id}`);
+}
 server.listen(env.PORT, () => console.log(`ConnectDraw server listening on ${env.PORT}`));

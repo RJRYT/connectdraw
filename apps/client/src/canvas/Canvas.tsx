@@ -34,6 +34,8 @@ export function Canvas({
   const seenOperations = useRef<Set<string>>(new Set());
   const active = useRef<Stroke | null>(null);
   const previews = useRef<Map<string, Stroke>>(new Map());
+  const undoHistory = useRef<Stroke[][]>([]);
+  const redoHistory = useRef<Stroke[][]>([]);
   const lastPreviewAt = useRef(0);
   const [tool, setTool] = useState<CanvasTool>('pen');
   const [color, setColor] = useState('#202333');
@@ -41,13 +43,17 @@ export function Canvas({
   const [undoStack, setUndoStack] = useState<Stroke[][]>([]);
   const [redoStack, setRedoStack] = useState<Stroke[][]>([]);
   const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false);
+  const [clearOverlay, setClearOverlay] = useState<string | null>(null);
   useEffect(() => {
     strokes.current = [];
     seenOperations.current = new Set();
     previews.current.clear();
+    undoHistory.current = [];
+    redoHistory.current = [];
     active.current = null;
     setUndoStack([]);
     setRedoStack([]);
+    setClearOverlay(null);
   }, [roomId]);
   const redraw = useCallback(() => {
     const c = canvasRef.current;
@@ -69,22 +75,56 @@ export function Canvas({
       ctx.lineWidth = s.width;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.beginPath();
-      s.points.forEach((p, i) => {
-        const x = p.x * rect.width,
-          y = p.y * rect.height;
-        i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-      });
-      if (s.points.length === 1) {
-        const p = s.points[0];
-        ctx.lineTo(p.x * rect.width + 0.1, p.y * rect.height + 0.1);
+      const drawPath = () => {
+        ctx.beginPath();
+        s.points.forEach((p, i) => {
+          const x = p.x * rect.width,
+            y = p.y * rect.height;
+          i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+        });
+        if (s.points.length === 1) {
+          const p = s.points[0];
+          ctx.lineTo(p.x * rect.width + 0.1, p.y * rect.height + 0.1);
+        }
+        ctx.stroke();
+      };
+      if (s.tool === 'pencil') {
+        ctx.globalAlpha *= 0.72;
+        ctx.lineWidth *= 0.65;
+        ctx.setLineDash([Math.max(0.5, s.width * 0.2), Math.max(1, s.width * 0.25)]);
+        drawPath();
+      } else if (s.tool === 'brush') {
+        ctx.globalAlpha *= 0.2;
+        ctx.lineWidth *= 1.8;
+        drawPath();
+        ctx.globalAlpha = s.opacity;
+        ctx.lineWidth = s.width * 1.25;
+        drawPath();
+      } else {
+        drawPath();
       }
-      ctx.stroke();
       ctx.restore();
     };
     for (const s of strokes.current) renderStroke(s);
     for (const s of previews.current.values()) renderStroke(s);
   }, []);
+  const snapshot = () =>
+    strokes.current.map((stroke) => ({ ...stroke, points: [...stroke.points] }));
+  const updateHistory = () => {
+    setUndoStack([...undoHistory.current]);
+    setRedoStack([...redoHistory.current]);
+  };
+  const animateClear = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (canvas) setClearOverlay(canvas.toDataURL());
+    strokes.current = [];
+    previews.current.clear();
+    undoHistory.current = [];
+    redoHistory.current = [];
+    active.current = null;
+    updateHistory();
+    redraw();
+  }, [redraw]);
   useEffect(() => {
     const c = canvasRef.current;
     if (!c) return;
@@ -95,13 +135,13 @@ export function Canvas({
   }, [redraw]);
   useEffect(() => {
     for (const op of remoteOps) {
-      if (op.roomId !== roomId || op.userId === userId || seenOperations.current.has(op.id))
-        continue;
+      if (op.roomId !== roomId || seenOperations.current.has(op.id)) continue;
       seenOperations.current.add(op.id);
       if (op.type === 'clear') {
-        strokes.current = [];
-        previews.current.clear();
+        animateClear();
       } else if (op.type === 'stroke' && op.points && op.style) {
+        undoHistory.current.push(snapshot());
+        redoHistory.current = [];
         previews.current.delete(op.strokeId || op.id);
         strokes.current.push({
           id: op.strokeId || op.id,
@@ -112,10 +152,21 @@ export function Canvas({
           opacity: op.style.opacity,
           userId: op.userId,
         });
+        updateHistory();
+      } else if (op.type === 'undo' && undoHistory.current.length) {
+        redoHistory.current.push(snapshot());
+        strokes.current = undoHistory.current.pop()!;
+        updateHistory();
+        redraw();
+      } else if (op.type === 'redo' && redoHistory.current.length) {
+        undoHistory.current.push(snapshot());
+        strokes.current = redoHistory.current.pop()!;
+        updateHistory();
+        redraw();
       }
-      redraw();
+      if (op.type === 'stroke') redraw();
     }
-  }, [remoteOps, roomId, userId, redraw]);
+  }, [remoteOps, roomId, animateClear, redraw]);
   useEffect(() => {
     for (const preview of remotePreviews) {
       if (preview.roomId !== roomId || preview.userId === userId) continue;
@@ -141,8 +192,9 @@ export function Canvas({
   };
   const start = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
-    setUndoStack((v) => [...v, strokes.current.map((s) => ({ ...s, points: [...s.points] }))]);
-    setRedoStack([]);
+    undoHistory.current.push(snapshot());
+    redoHistory.current = [];
+    updateHistory();
     active.current = {
       id: crypto.randomUUID(),
       points: [point(e)],
@@ -185,28 +237,43 @@ export function Canvas({
       tool: s.tool,
       opacity: s.opacity,
     });
-    onOperation({
+    const operation = {
       id: crypto.randomUUID(),
       roomId,
       userId,
-      type: 'stroke',
+      type: 'stroke' as const,
       strokeId: s.id,
       points: s.points,
       style: { color: s.color, width: s.width, tool: s.tool, opacity: s.opacity },
-    });
+    };
+    seenOperations.current.add(operation.id);
+    onOperation(operation);
   };
   const undo = () => {
-    if (!strokes.current.length) return;
-    setUndoStack((v) => [...v, strokes.current.map((s) => ({ ...s, points: [...s.points] }))]);
-    strokes.current.pop();
+    if (!undoHistory.current.length) return;
+    redoHistory.current.push(snapshot());
+    strokes.current = undoHistory.current.pop()!;
+    updateHistory();
     redraw();
-    onOperation({ id: crypto.randomUUID(), roomId, userId, type: 'undo' });
+    const operation = { id: crypto.randomUUID(), roomId, userId, type: 'undo' as const };
+    seenOperations.current.add(operation.id);
+    onOperation(operation);
+  };
+  const redo = () => {
+    if (!redoHistory.current.length) return;
+    undoHistory.current.push(snapshot());
+    strokes.current = redoHistory.current.pop()!;
+    updateHistory();
+    redraw();
+    const operation = { id: crypto.randomUUID(), roomId, userId, type: 'redo' as const };
+    seenOperations.current.add(operation.id);
+    onOperation(operation);
   };
   const clear = () => {
-    setUndoStack((v) => [...v, strokes.current.map((s) => ({ ...s, points: [...s.points] }))]);
-    strokes.current = [];
-    redraw();
-    onOperation({ id: crypto.randomUUID(), roomId, userId, type: 'clear' });
+    animateClear();
+    const operation = { id: crypto.randomUUID(), roomId, userId, type: 'clear' as const };
+    seenOperations.current.add(operation.id);
+    onOperation(operation);
     setIsClearConfirmOpen(false);
   };
   return (
@@ -256,23 +323,21 @@ export function Canvas({
             onChange={(e) => setWidth(+e.target.value)}
           />
         </label>
-        <button className="tool" onClick={undo} aria-label="Undo" title="Undo">
+        <button
+          className="tool"
+          onClick={undo}
+          disabled={!undoStack.length}
+          aria-label="Undo"
+          title="Undo"
+        >
           <Undo2 size={18} />
         </button>
         <button
           className="tool"
           aria-label="Redo"
           title="Redo"
-          onClick={() => {
-            if (!undoStack.length) return;
-            setRedoStack((v) => [
-              ...v,
-              strokes.current.map((s) => ({ ...s, points: [...s.points] })),
-            ]);
-            strokes.current = undoStack[undoStack.length - 1];
-            setUndoStack((v) => v.slice(0, -1));
-            redraw();
-          }}
+          onClick={redo}
+          disabled={!redoStack.length}
         >
           <Redo2 size={18} />
         </button>
@@ -285,17 +350,28 @@ export function Canvas({
           <Trash2 size={18} />
         </button>
       </div>
-      <canvas
-        ref={canvasRef}
-        className="canvas-surface block min-h-[280px] w-full flex-1 touch-none"
-        onPointerDown={start}
-        onPointerMove={move}
-        onPointerUp={end}
-        onPointerCancel={end}
-        onPointerLeave={(e) => {
-          if (e.buttons === 0) end();
-        }}
-      />
+      <div className="relative min-h-[280px] flex-1">
+        <canvas
+          ref={canvasRef}
+          className="canvas-surface block h-full min-h-[280px] w-full touch-none"
+          onPointerDown={start}
+          onPointerMove={move}
+          onPointerUp={end}
+          onPointerCancel={end}
+          onPointerLeave={(e) => {
+            if (e.buttons === 0) end();
+          }}
+        />
+        {clearOverlay && (
+          <img
+            src={clearOverlay}
+            className="canvas-clear-overlay"
+            alt=""
+            aria-hidden="true"
+            onAnimationEnd={() => setClearOverlay(null)}
+          />
+        )}
+      </div>
       {isClearConfirmOpen && (
         <div
           className="modal-backdrop"
@@ -312,7 +388,10 @@ export function Canvas({
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 id="clear-canvas-title">Clear the shared canvas?</h2>
-                <p>This clears the canvas for both you and your partner.</p>
+                <p>
+                  This permanently clears the canvas and its drawing history for both of you. It
+                  cannot be undone.
+                </p>
               </div>
               <button
                 className="icon-btn"

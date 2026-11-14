@@ -8,10 +8,8 @@ import {
   Wifi,
   WifiOff,
   Paintbrush,
-  Link2,
   X,
   Check,
-  HeartHandshake,
   BellRing,
   Moon,
   Monitor,
@@ -28,7 +26,13 @@ import { InstallPwaButton, usePwaInstall } from './components/InstallPwaButton';
 
 type RestoredSession = {
   token: string;
-  user: { id: string; username: string; displayName: string; avatarUrl?: string };
+  user: {
+    id: string;
+    username: string;
+    displayName: string;
+    userCode?: string;
+    avatarUrl?: string;
+  };
 };
 let sessionRestorePromise: Promise<RestoredSession> | null = null;
 type ThemePreference = 'system' | 'light' | 'dark';
@@ -88,6 +92,8 @@ export default function App() {
   const [roomId, setRoomId] = useState('');
   const [rooms, setRooms] = useState<any[]>([]);
   const [partnerId, setPartnerId] = useState('');
+  const [incomingRequests, setIncomingRequests] = useState<any[]>([]);
+  const [outgoingRequests, setOutgoingRequests] = useState<any[]>([]);
   const [isCreatingRoom, setIsCreatingRoom] = useState(false);
   const [disconnectRoomId, setDisconnectRoomId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -106,13 +112,17 @@ export default function App() {
   const [socket, setSocket] = useState<Socket | null>(null);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'canvas' | 'chat' | 'connections' | 'settings'>('canvas');
+  const [tab, setTab] = useState<'canvas' | 'chat' | 'connections' | 'settings'>('connections');
   useEffect(() => {
     if (token) api.defaults.headers.common.Authorization = `Bearer ${token}`;
     else delete api.defaults.headers.common.Authorization;
   }, [token]);
   useEffect(() => {
-    if (rooms.length === 1 && !roomId) setRoomId(rooms[0]._id);
+    if (rooms.length === 1 && !roomId) {
+      setRoomId(rooms[0]._id);
+      setTab('canvas');
+    }
+    if (!rooms.length) setTab('connections');
   }, [rooms, roomId]);
   useEffect(() => {
     if (token) {
@@ -131,6 +141,7 @@ export default function App() {
             id: me.data.id,
             username: me.data.username,
             displayName: me.data.displayName,
+            userCode: me.data.userCode,
             avatarUrl: me.data.avatarUrl,
           },
         } as RestoredSession;
@@ -175,7 +186,14 @@ export default function App() {
     api
       .get('/rooms')
       .then((r) => setRooms(r.data))
-      .catch(() => {});
+      .catch((e) => setError(e.response?.data?.error || 'Could not load rooms.'));
+    api
+      .get('/connection-requests')
+      .then((r) => {
+        setIncomingRequests(r.data.incoming || []);
+        setOutgoingRequests(r.data.outgoing || []);
+      })
+      .catch((e) => setError(e.response?.data?.error || 'Could not load connection requests.'));
   }, [token]);
   useEffect(() => {
     if (!token) return;
@@ -185,13 +203,27 @@ export default function App() {
       setConnected(true);
       rooms.forEach((room) => s.emit('room:join', { roomId: room._id }));
       if (roomId) {
-        api.get(`/rooms/${roomId}/drawing`).then((r) => setOps(r.data.operations || []));
+        api
+          .get(`/rooms/${roomId}/drawing`)
+          .then((r) =>
+            setOps((current) =>
+              [
+                ...new Map(
+                  [...(r.data.operations || []), ...current].map((op) => [op.id, op]),
+                ).values(),
+              ].sort((a, b) => a.seq - b.seq),
+            ),
+          );
         api.get(`/rooms/${roomId}/messages`).then((r) => setMessages(r.data || []));
       }
     });
     s.on('disconnect', () => setConnected(false));
     s.on('drawing:operation', (op: DrawingOperation) => {
-      setOps((v) => [...v, op]);
+      setOps((v) =>
+        [...v.filter((current) => current.id !== op.id), op].sort((a, b) => a.seq - b.seq),
+      );
+      if (op.type === 'clear' && op.userId !== user?.id)
+        setNotice('Your partner cleared the shared canvas. This cannot be undone.');
       if (op.type === 'stroke')
         setPreviews((current) =>
           current.filter((preview) => preview.strokeId !== (op.strokeId || op.id)),
@@ -226,13 +258,32 @@ export default function App() {
         .find((person: any) => String(person._id) === fromUserId);
       setNotice(`${sender?.displayName || 'Your partner'} nudged you to draw together.`);
     });
+    const refreshRequests = () =>
+      api
+        .get('/connection-requests')
+        .then((response) => {
+          setIncomingRequests(response.data.incoming || []);
+          setOutgoingRequests(response.data.outgoing || []);
+        })
+        .catch((e) =>
+          setError(e.response?.data?.error || 'Could not refresh connection requests.'),
+        );
+    s.on('connection-request:new', () => {
+      refreshRequests();
+      setNotice('You have a new connection request.');
+    });
+    s.on('connection-request:updated', refreshRequests);
     s.on('connection:added', () => {
       api.get('/rooms').then((response) => setRooms(response.data));
+      refreshRequests();
       setNotice('You have been paired with a new drawing partner.');
     });
     s.on('connection:removed', ({ roomId: removedRoomId }) => {
       setRooms((current) => current.filter((room) => room._id !== removedRoomId));
-      if (roomId === removedRoomId) setRoomId('');
+      if (roomId === removedRoomId) {
+        setRoomId('');
+        setTab('connections');
+      }
       setNotice('Your partner disconnected the shared room.');
     });
     s.on('partner:profile-updated', ({ userId, displayName, avatarUrl }) => {
@@ -268,22 +319,58 @@ export default function App() {
       setError(e.response?.data?.error || 'Unable to authenticate');
     }
   };
-  const createRoom = async (event?: React.FormEvent) => {
+  const sendConnectionRequest = async (event?: React.FormEvent) => {
     event?.preventDefault();
-    const id = partnerId.trim();
-    if (!id) {
-      setError("Enter the other person's user ID to create a room.");
+    const userCode = partnerId.trim().toUpperCase();
+    if (!userCode) {
+      setError('Enter the six-character connection code.');
       return;
     }
     try {
-      const r = await api.post('/rooms', { participantIds: [id] });
-      setRooms((v) => [r.data, ...v]);
-      setRoomId(r.data._id);
-      setTab('canvas');
+      await api.post('/connection-requests', { userCode });
+      await refreshConnectionRequests();
+      setNotice('Connection request sent. They must accept before you can draw together.');
       setPartnerId('');
       setIsCreatingRoom(false);
     } catch (e: any) {
-      setError(e.response?.data?.error || 'Could not create room');
+      setError(e.response?.data?.error || 'Could not send connection request.');
+    }
+  };
+  const refreshConnectionRequests = async () => {
+    try {
+      const response = await api.get('/connection-requests');
+      setIncomingRequests(response.data.incoming || []);
+      setOutgoingRequests(response.data.outgoing || []);
+    } catch (e: any) {
+      setError(e.response?.data?.error || 'Could not refresh connection requests.');
+    }
+  };
+  const acceptConnectionRequest = async (requestId: string) => {
+    try {
+      const response = await api.post(`/connection-requests/${requestId}/accept`);
+      setRooms((current) => [response.data, ...current]);
+      setRoomId(response.data._id);
+      setTab('canvas');
+      await refreshConnectionRequests();
+      setNotice('Connection accepted. Your shared room is ready.');
+    } catch (e: any) {
+      setError(e.response?.data?.error || 'Could not accept connection request.');
+    }
+  };
+  const declineConnectionRequest = async (requestId: string) => {
+    try {
+      await api.post(`/connection-requests/${requestId}/decline`);
+      await refreshConnectionRequests();
+    } catch (e: any) {
+      setError(e.response?.data?.error || 'Could not decline connection request.');
+    }
+  };
+  const cancelConnectionRequest = async (requestId: string) => {
+    try {
+      await api.delete(`/connection-requests/${requestId}`);
+      await refreshConnectionRequests();
+    } catch (e: any) {
+      setError(e.response?.data?.error || 'Could not cancel connection request.');
     }
   };
   const sendMessage = () => {
@@ -310,13 +397,13 @@ export default function App() {
         opacity: preview.opacity,
       },
     });
-  const copyUserId = async () => {
+  const copyUserCode = async () => {
     try {
-      await navigator.clipboard.writeText(user?.id || '');
+      await navigator.clipboard.writeText(user?.userCode || '');
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      setError('Could not copy your user ID. Select it manually instead.');
+      setError('Could not copy your connection code. Select it manually instead.');
     }
   };
   const selectRoom = (id: string) => {
@@ -335,7 +422,7 @@ export default function App() {
       await api.delete(`/rooms/${disconnectRoomId}`);
       setRooms((current) => current.filter((room) => room._id !== disconnectRoomId));
       if (roomId === disconnectRoomId) setRoomId('');
-      setTab('canvas');
+      setTab('connections');
       setNotice('Partner disconnected. You can now pair with someone else.');
     } catch (error: any) {
       setError(error.response?.data?.error || 'Could not disconnect this partner.');
@@ -355,6 +442,7 @@ export default function App() {
         id: user!.id,
         username: user!.username,
         displayName: response.data.displayName,
+        userCode: user!.userCode,
         avatarUrl: response.data.avatarUrl,
       });
       setNotice('Profile saved.');
@@ -498,61 +586,76 @@ export default function App() {
         </div>
       </header>
       <div className="main-layout">
-        <aside className="sidebar">
-          <button
-            className={`nav-item ${tab === 'canvas' ? 'nav-active' : ''}`}
-            onClick={() => setTab('canvas')}
-          >
-            <Paintbrush size={18} /> Drawing rooms
-          </button>
-          <button className="nav-item" onClick={() => setTab('connections')}>
-            <Users size={18} /> Connections
-          </button>
-          <button className="nav-item" onClick={() => setTab('chat')}>
-            <MessageCircle size={18} /> Messages
-          </button>
-          <button
-            className={`nav-item ${tab === 'settings' ? 'nav-active' : ''}`}
-            onClick={() => setTab('settings')}
-          >
-            <Settings size={18} /> Profile & settings
-          </button>
-          <div className="mt-6 flex items-center justify-between px-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Your rooms{' '}
-            {!rooms.length && (
-              <button
-                onClick={() => setIsCreatingRoom(true)}
-                title="Create room"
-                aria-label="Create room"
-              >
-                <Link2 size={15} />
-              </button>
-            )}
-          </div>
-          <div className="mt-2 space-y-1">
-            {rooms.map((r) => (
-              <button
-                key={r._id}
-                onClick={() => selectRoom(r._id)}
-                className={`room-item ${roomId === r._id ? 'room-active' : ''}`}
-              >
-                {r.title || 'Shared canvas'}
-                <span className="block text-[11px] text-slate-400">
-                  {new Date(r.updatedAt).toLocaleDateString()}
-                </span>
-              </button>
-            ))}
-          </div>
-          <div className="mt-auto rounded-xl bg-slate-100 p-3 text-xs leading-relaxed text-slate-500">
-            <HeartHandshake size={18} className="mb-2 text-brand" />
-            Invite someone you trust and create a private space to draw together.
-          </div>
-        </aside>
         <main className="workspace">
-          {tab === 'connections' ? (
-            <section className="empty-state">
+          {tab === 'connections' || !rooms.length ? (
+            <section className="empty-state connections-page">
               <Users size={36} />
-              <h2>{rooms.length ? 'Your connection' : 'Connections'}</h2>
+              <h2>ConnectDraw</h2>
+              <div className="w-full max-w-xl rounded-xl bg-slate-100 p-4 text-left">
+                <p className="text-sm text-slate-500">Your connection code</p>
+                <div className="mt-2 flex items-center justify-between gap-3">
+                  <strong className="font-mono text-2xl tracking-[0.3em]">{user?.userCode}</strong>
+                  <button className="tool" onClick={copyUserCode}>
+                    {copied ? 'Copied' : 'Copy code'}
+                  </button>
+                </div>
+              </div>
+              {!rooms.length && (
+                <button className="primary" onClick={() => setIsCreatingRoom(true)}>
+                  Send connection request
+                </button>
+              )}
+              {incomingRequests.length > 0 && (
+                <div className="w-full max-w-xl space-y-2 text-left">
+                  <h3 className="font-semibold">Incoming requests</h3>
+                  {incomingRequests.map((request) => (
+                    <div className="partner-card" key={request._id}>
+                      <div className="min-w-0 flex-1">
+                        <strong>{request.senderId?.displayName || 'ConnectDraw user'}</strong>
+                        <span className="block text-xs text-slate-500">
+                          Code: {request.senderId?.userCode}
+                        </span>
+                      </div>
+                      {rooms.length ? (
+                        <span className="text-xs text-slate-500">
+                          Disconnect your current partner before accepting.
+                        </span>
+                      ) : (
+                        <div className="flex gap-2">
+                          <button
+                            className="primary"
+                            onClick={() => acceptConnectionRequest(request._id)}
+                          >
+                            Accept
+                          </button>
+                          <button
+                            className="tool"
+                            onClick={() => declineConnectionRequest(request._id)}
+                          >
+                            Decline
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {outgoingRequests.length > 0 && (
+                <div className="w-full max-w-xl space-y-2 text-left">
+                  <h3 className="font-semibold">Sent requests</h3>
+                  {outgoingRequests.map((request) => (
+                    <div className="partner-card" key={request._id}>
+                      <div className="min-w-0 flex-1">
+                        <strong>{request.receiverId?.displayName || 'ConnectDraw user'}</strong>
+                        <span className="block text-xs text-slate-500">Waiting for acceptance</span>
+                      </div>
+                      <button className="tool" onClick={() => cancelConnectionRequest(request._id)}>
+                        Cancel
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
               {rooms.length ? (
                 rooms.map((room) => {
                   const partner = partnerForRoom(room);
@@ -592,28 +695,8 @@ export default function App() {
                   );
                 })
               ) : (
-                <>
-                  <p>Connect with someone by sharing your account ID.</p>
-                  <button className="primary" onClick={() => setIsCreatingRoom(true)}>
-                    Add a connection
-                  </button>
-                </>
+                <p>Share your code or enter another person’s code to request a connection.</p>
               )}
-              <p className="select-all rounded-lg bg-slate-100 px-3 py-2 font-mono text-xs">
-                Your user ID: {user?.id}
-              </p>
-              <button className="primary" onClick={copyUserId}>
-                {copied ? (
-                  <>
-                    <Check size={16} /> Copied
-                  </>
-                ) : (
-                  'Copy user ID'
-                )}
-              </button>
-              <button className="text-sm text-brand" onClick={() => setTab('canvas')}>
-                Back to rooms
-              </button>
             </section>
           ) : tab === 'settings' ? (
             <section className="settings-panel">
@@ -695,17 +778,18 @@ export default function App() {
               </div>
               <h2>Your shared canvas is waiting</h2>
               <p>
-                Share your ID with one person, then connect to start drawing and chatting together.
+                Share your connection code. The other person must accept your request before you can
+                draw and chat together.
               </p>
               <p className="select-all rounded-lg bg-slate-100 px-3 py-2 font-mono text-xs">
-                {user?.id}
+                {user?.userCode}
               </p>
               <div className="flex gap-2">
-                <button className="tool" onClick={copyUserId}>
-                  {copied ? 'Copied' : 'Share my ID'}
+                <button className="tool" onClick={copyUserCode}>
+                  {copied ? 'Copied' : 'Copy my code'}
                 </button>
                 <button className="primary" onClick={() => setIsCreatingRoom(true)}>
-                  Connect partner
+                  Request connection
                 </button>
               </div>
             </section>
@@ -776,36 +860,6 @@ export default function App() {
           )}
         </main>
       </div>
-      <footer className="mobile-nav">
-        <button
-          className={tab === 'canvas' ? 'mobile-nav-active' : ''}
-          onClick={() => setTab('canvas')}
-        >
-          <Paintbrush size={18} />
-          Draw
-        </button>
-        <button
-          className={tab === 'chat' ? 'mobile-nav-active' : ''}
-          onClick={() => setTab('chat')}
-        >
-          <MessageCircle size={18} />
-          Chat
-        </button>
-        <button
-          className={tab === 'connections' ? 'mobile-nav-active' : ''}
-          onClick={() => setTab('connections')}
-        >
-          <Users size={18} />
-          People
-        </button>
-        <button
-          className={tab === 'settings' ? 'mobile-nav-active' : ''}
-          onClick={() => setTab('settings')}
-        >
-          <Settings size={18} />
-          Settings
-        </button>
-      </footer>
       {roomId && (
         <button
           className="chat-fab"
@@ -919,7 +973,7 @@ export default function App() {
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 id="create-room-title">Create a drawing room</h2>
-                <p>Paste the user ID of the person you want to draw with.</p>
+                <p>Enter their six-character code. They will need to accept your request.</p>
               </div>
               <button
                 className="icon-btn"
@@ -929,19 +983,22 @@ export default function App() {
                 <X size={18} />
               </button>
             </div>
-            <form className="mt-5 space-y-3" onSubmit={createRoom}>
-              <label className="block text-sm font-medium text-slate-700" htmlFor="partner-id">
-                Partner user ID
+            <form className="mt-5 space-y-3" onSubmit={sendConnectionRequest}>
+              <label className="block text-sm font-medium text-slate-700" htmlFor="partner-code">
+                Partner connection code
               </label>
               <input
-                id="partner-id"
+                id="partner-code"
                 className="field"
                 autoFocus
-                placeholder="Paste their user ID"
+                placeholder="e.g. 7K2M9Q"
+                maxLength={6}
+                minLength={6}
+                autoCapitalize="characters"
                 value={partnerId}
-                onChange={(event) => setPartnerId(event.target.value)}
+                onChange={(event) => setPartnerId(event.target.value.toUpperCase())}
               />
-              <button className="primary w-full">Create private room</button>
+              <button className="primary w-full">Send request</button>
             </form>
           </section>
         </div>

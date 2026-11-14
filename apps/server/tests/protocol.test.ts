@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { generateUserCode } from '../src/utils/user-code.js';
 
 describe('drawing protocol invariants', () => {
   it('accepts normalized coordinates in the logical canvas range', () => {
@@ -7,6 +8,12 @@ describe('drawing protocol invariants', () => {
     expect(point.x).toBeLessThanOrEqual(1);
     expect(point.y).toBeGreaterThanOrEqual(0);
     expect(point.y).toBeLessThanOrEqual(1);
+  });
+
+  describe('connection codes', () => {
+    it('generates six-character alphanumeric codes', () => {
+      expect(generateUserCode()).toMatch(/^[A-Z2-9]{6}$/);
+    });
   });
   it('uses unique operation ids for idempotent replay', () => {
     const seen = new Set<string>();

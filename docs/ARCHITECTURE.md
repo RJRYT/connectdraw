@@ -17,9 +17,11 @@ Pointer input is converted to normalized [0,1] coordinates relative to the canva
 
 ## Collaboration policy and current limitations
 
-Operations use unique operation IDs and a per-room sequence field. The current server increments the room version and stores the operation before broadcasting. This is a baseline suitable for a single API instance; robust transactional sequence allocation and retry-safe replay need further work before horizontal scaling.
+Operations use unique operation IDs and an atomically incremented per-room sequence. The server serializes writes per room within each process, stores an operation before broadcasting, and treats retries of an existing operation ID as idempotent. Cross-process event ordering and full replay recovery still need work before horizontal scaling.
 
-The current undo action is not a fully correct collaborative inverse-operation system. Its behavior is not yet actor-scoped/rebased against concurrent operations. Room clear is a room-wide action guarded by a browser confirmation. Live point batching, missing-operation delta recovery, snapshot generation/compaction, and offline write queues are not implemented.
+Undo and redo operations are broadcast to both participants and update each client's shared stroke stack, but are not actor-scoped or rebased against concurrent edits. Room clear is a room-wide, irreversible action guarded by a browser confirmation; it removes older drawing history from the API and resets both clients' undo/redo stacks. Live point batching, missing-operation delta recovery, snapshot generation/compaction, and offline write queues are not implemented.
+
+Users receive a unique six-character alphanumeric connection code. Existing accounts without a code are assigned one during server startup. A connection request creates a shared room only after the recipient accepts it. Disconnecting deletes the shared room, its drawing operations, and its messages while retaining both accounts.
 
 ## PWA architecture
 

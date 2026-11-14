@@ -2,6 +2,7 @@ import mongoose, { Schema } from 'mongoose';
 const userSchema = new Schema(
   {
     username: { type: String, required: true, unique: true, lowercase: true, index: true },
+    userCode: { type: String, unique: true, sparse: true },
     displayName: { type: String, required: true },
     email: { type: String, required: true, unique: true, lowercase: true, index: true },
     passwordHash: { type: String, required: true },
@@ -15,6 +16,7 @@ const roomSchema = new Schema(
     participants: [{ type: Schema.Types.ObjectId, ref: 'User', required: true }],
     title: { type: String, default: 'Shared canvas' },
     version: { type: Number, default: 0 },
+    lastClearSeq: { type: Number, default: 0 },
     lastSnapshotUrl: String,
   },
   { timestamps: true },
@@ -53,8 +55,23 @@ const refreshSchema = new Schema(
   },
   { timestamps: true },
 );
+const connectionRequestSchema = new Schema(
+  {
+    pairKey: { type: String, required: true, unique: true },
+    senderId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    receiverId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    status: {
+      type: String,
+      enum: ['pending', 'accepting', 'accepted', 'declined', 'cancelled'],
+      default: 'pending',
+      required: true,
+    },
+  },
+  { timestamps: true },
+);
 export const User = mongoose.model('User', userSchema);
 export const Room = mongoose.model('Room', roomSchema);
 export const DrawingOperationModel = mongoose.model('DrawingOperation', operationSchema);
 export const Message = mongoose.model('Message', messageSchema);
 export const RefreshToken = mongoose.model('RefreshToken', refreshSchema);
+export const ConnectionRequest = mongoose.model('ConnectionRequest', connectionRequestSchema);
