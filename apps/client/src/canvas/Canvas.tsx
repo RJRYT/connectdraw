@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Brush, Eraser, Highlighter, Pencil, PenLine, Redo2, Trash2, Undo2 } from 'lucide-react';
 import type { DrawingOperation, Point, ToolKind } from '@connectdraw/shared-types';
 export type CanvasTool = ToolKind;
 type Props = {
@@ -209,15 +210,27 @@ export function Canvas({
   };
   return (
     <div className="canvas-panel flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="canvas-toolbar flex flex-wrap items-center gap-2 border-b border-slate-100 bg-white p-3">
+      <div className="canvas-toolbar flex flex-wrap items-center gap-2 border-t border-slate-100 bg-white p-3">
         <div className="canvas-tools flex flex-1 flex-wrap gap-1">
           {(['pen', 'pencil', 'brush', 'highlighter', 'eraser'] as CanvasTool[]).map((t) => (
             <button
               key={t}
               onClick={() => setTool(t)}
               className={`tool ${tool === t ? 'tool-active' : ''}`}
+              title={t}
+              aria-label={t}
             >
-              {t[0].toUpperCase() + t.slice(1)}
+              {t === 'pen' ? (
+                <PenLine size={18} />
+              ) : t === 'pencil' ? (
+                <Pencil size={18} />
+              ) : t === 'brush' ? (
+                <Brush size={18} />
+              ) : t === 'highlighter' ? (
+                <Highlighter size={18} />
+              ) : (
+                <Eraser size={18} />
+              )}
             </button>
           ))}
         </div>
@@ -242,11 +255,13 @@ export function Canvas({
             onChange={(e) => setWidth(+e.target.value)}
           />
         </label>
-        <button className="tool" onClick={undo}>
-          Undo
+        <button className="tool" onClick={undo} aria-label="Undo" title="Undo">
+          <Undo2 size={18} />
         </button>
         <button
           className="tool"
+          aria-label="Redo"
+          title="Redo"
           onClick={() => {
             if (!undoStack.length) return;
             setRedoStack((v) => [
@@ -258,10 +273,15 @@ export function Canvas({
             redraw();
           }}
         >
-          Redo
+          <Redo2 size={18} />
         </button>
-        <button className="tool text-rose-600" onClick={clear}>
-          Clear
+        <button
+          className="tool text-rose-600"
+          onClick={clear}
+          aria-label="Clear canvas"
+          title="Clear canvas"
+        >
+          <Trash2 size={18} />
         </button>
       </div>
       <canvas
