@@ -6,8 +6,7 @@ COPY packages/shared-types/package.json packages/shared-types/package.json
 RUN npm install
 COPY . .
 ARG VITE_API_URL=/api
-ARG VITE_SOCKET_URL=
-ENV VITE_API_URL=$VITE_API_URL VITE_SOCKET_URL=$VITE_SOCKET_URL
+ENV VITE_API_URL=$VITE_API_URL
 RUN npm run build -w packages/shared-types && npm run build -w apps/client
 FROM nginx:1.27-alpine
 COPY --from=build /app/apps/client/dist /usr/share/nginx/html

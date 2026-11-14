@@ -1,1 +1,0 @@
-import type {CapacitorConfig} from '@capacitor/cli';const config:CapacitorConfig={appId:'com.connectdraw.app',appName:'ConnectDraw',webDir:'dist',server:{androidScheme:'https'},android:{path:'../../android'}};export default config;

@@ -15,8 +15,8 @@ Base path: `/api`. JSON requests. Authenticated routes accept `Authorization: Be
 | GET | `/rooms/:id` | Read authorized room |
 | GET | `/rooms/:id/drawing` | Load drawing operation log |
 | GET | `/rooms/:id/history` | Read earlier operations |
-| POST | `/rooms/:id/snapshot` | Reserved; returns 501 until object storage snapshots are configured |
+| POST | `/rooms/:id/snapshot` | Reserved; currently returns 501 because drawing snapshots are not part of the web-only baseline |
 | GET/POST | `/rooms/:id/messages` | Read/send room messages |
 | GET | `/health` | Health check |
 
-The initial connection/invitation endpoints, device registration endpoints, attachment endpoints and password-reset workflow are not implemented yet.
+Connection/invitation endpoints, attachment endpoints, and the password-reset workflow are not implemented yet.

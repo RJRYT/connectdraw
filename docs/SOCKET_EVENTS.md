@@ -14,4 +14,4 @@ Socket authentication uses `handshake.auth.token` (short-lived access JWT). A ro
 | `presence:updated` | server → room | basic online presence event |
 | `room:error` | server → client | `{message}` |
 
-The broader event names in the product specification (batched points, delivery/read receipts, reconnect delta protocol, FCM widget refresh) are planned but not yet implemented. Drawing currently sends one complete stroke on pointer-up rather than live point batches.
+The broader event names in the product specification (batched points, delivery/read receipts, reconnect delta protocol, push notifications) are planned but not yet implemented. Drawing currently sends one complete stroke on pointer-up rather than live point batches.

@@ -1,19 +1,34 @@
 # Architecture
 
-The repository is an npm workspace monorepo. `apps/client` owns the browser/Capacitor UI and canvas renderer; `apps/server` owns HTTP APIs, persistence and authenticated Socket.IO events; `packages/shared-types` defines the cross-process drawing protocol. MongoDB stores users, rooms, operations, messages and refresh-token hashes. The server is authoritative for operation ordering: each accepted operation increments the room version and receives a monotonically increasing sequence number.
+ConnectDraw is a web-only npm workspace monorepo. `apps/client` is a React/Vite PWA and canvas renderer; `apps/server` owns HTTP APIs, MongoDB persistence, and authenticated Socket.IO events; `packages/shared-types` defines cross-process drawing types. The runtime infrastructure is intentionally limited to the browser client, Express API, MongoDB, and Nginx. There is no native mobile app, Capacitor bridge, widget, Redis, or MinIO service.
+
+## Runtime topology
+
+- Browser/PWA → same-origin `/api` → Express API
+- Browser/PWA → same-origin `/socket.io` (WebSocket with polling fallback) → Socket.IO server
+- Express and Socket.IO → MongoDB for users, rooms, drawing operations, messages, and refresh-token hashes
+- Nginx serves the compiled Vite app and reverse-proxies `/api/` and `/socket.io/`
+
+In local development, Vite proxies `/api` and `/socket.io` to `localhost:4000`. In Docker Compose, Nginx serves the frontend on port 80 and proxies those paths to the `server` service. The browser uses same-origin URLs in both environments.
 
 ## Drawing flow
 
-Pointer input is converted to normalized [0,1] coordinates relative to the canvas CSS box. The canvas uses device-pixel-ratio backing dimensions and redraws with requestAnimationFrame-friendly browser paint scheduling (current renderer redraws on input; a dedicated render queue is a follow-up optimization). Local strokes are painted immediately and emitted as a stroke operation when the pointer ends. The server validates membership and operation shape, persists the operation, advances room version, and broadcasts it to room members. Remote clients render received operations. On connection the client fetches the persisted operation log.
+Pointer input is converted to normalized [0,1] coordinates relative to the canvas CSS box. The canvas uses device-pixel-ratio backing dimensions. Local strokes are painted immediately and emitted as a drawing operation on pointer-up. The server verifies room membership, persists the operation, advances the room version, and broadcasts it to room participants. On connection, the client fetches the persisted operation log.
 
-## Collaboration policy
+## Collaboration policy and current limitations
 
-Operations are ordered by server sequence and persisted uniquely by operation ID and `(roomId, seq)`. The current undo action is a local visual undo followed by a room broadcast marker; it is **not yet a true collaborative inverse-operation implementation**. Clear is room-wide and requires browser confirmation. Before production, implement actor-scoped undo/rebase semantics and atomic operation sequencing under concurrent multi-instance load.
+Operations use unique operation IDs and a per-room sequence field. The current server increments the room version and stores the operation before broadcasting. This is a baseline suitable for a single API instance; robust transactional sequence allocation and retry-safe replay need further work before horizontal scaling.
 
-## Scaling
+The current undo action is not a fully correct collaborative inverse-operation system. Its behavior is not yet actor-scoped/rebased against concurrent operations. Room clear is a room-wide action guarded by a browser confirmation. Live point batching, missing-operation delta recovery, snapshot generation/compaction, and offline write queues are not implemented.
 
-Redis and the Socket.IO Redis adapter are dependencies/configuration placeholders; the adapter is not yet wired into the server bootstrap. The current API uses MongoDB as the source of truth. For horizontal scale, add Redis adapter initialization, distributed sequence allocation (transaction/counter), and idempotent retry handling.
+## PWA architecture
+
+The Vite client includes a Web App Manifest and a root-scoped service worker. The worker precaches the web app shell, uses network-first navigation with cached-shell fallback, and caches same-origin static resources. It never caches `/api/` or `/socket.io/`; authenticated messages, drawing data, and real-time events remain server-driven and require connectivity. See `docs/PWA.md`.
+
+## Persistence
+
+MongoDB is the only required runtime data service. The drawing operation log and text messages are stored in MongoDB. There is no S3-compatible object storage in this simplified web-only configuration; drawing snapshot/object-storage export is not configured. Large uploads/attachments are not implemented.
 
 ## Security boundaries
 
-HTTP routes and socket joins/operations check authenticated room membership. Access JWTs are short-lived; refresh tokens are random, stored as SHA-256 hashes, rotated, and transported in HTTP-only cookies. Production deployment must enforce HTTPS, exact CORS origins, secure cookies, secret rotation, stronger abuse controls, and review the room creation/invitation lifecycle.
+HTTP routes and socket room joins/operations check authenticated room membership. Access JWTs are short-lived; refresh tokens are random opaque values stored as SHA-256 hashes and transported in HTTP-only cookies. Production deployment must enforce HTTPS, exact CORS origins, secure cookies, secret rotation, abuse controls, MongoDB backups, and an independent security review.
