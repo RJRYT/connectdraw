@@ -27,6 +27,6 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
   res.status(500).json({ error: 'Internal server error' });
 });
 const server = http.createServer(app);
-attachSockets(server);
+app.set('io', attachSockets(server));
 await mongoose.connect(env.MONGODB_URI);
 server.listen(env.PORT, () => console.log(`ConnectDraw API listening on ${env.PORT}`));

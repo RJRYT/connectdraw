@@ -43,6 +43,7 @@ export default function App() {
   const [rooms, setRooms] = useState<any[]>([]);
   const [partnerId, setPartnerId] = useState('');
   const [isCreatingRoom, setIsCreatingRoom] = useState(false);
+  const [disconnectRoomId, setDisconnectRoomId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [presence, setPresence] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState('');
@@ -147,6 +148,25 @@ export default function App() {
         .find((person: any) => String(person._id) === fromUserId);
       setNotice(`${sender?.displayName || 'Your partner'} nudged you to draw together.`);
     });
+    s.on('connection:added', () => {
+      api.get('/rooms').then((response) => setRooms(response.data));
+      setNotice('You have been paired with a new drawing partner.');
+    });
+    s.on('connection:removed', ({ roomId: removedRoomId }) => {
+      setRooms((current) => current.filter((room) => room._id !== removedRoomId));
+      if (roomId === removedRoomId) setRoomId('');
+      setNotice('Your partner disconnected the shared room.');
+    });
+    s.on('partner:profile-updated', ({ userId, displayName, avatarUrl }) => {
+      setRooms((current) =>
+        current.map((room) => ({
+          ...room,
+          participants: (room.participants || []).map((person: any) =>
+            String(person._id) === userId ? { ...person, displayName, avatarUrl } : person,
+          ),
+        })),
+      );
+    });
     return () => {
       s.disconnect();
       setSocket(null);
@@ -218,6 +238,20 @@ export default function App() {
       if (result?.ok) setNotice('Nudge sent — your partner will see it in the app.');
       else setError(result?.error || 'Could not send the nudge.');
     });
+  const disconnectPartner = async () => {
+    if (!disconnectRoomId) return;
+    try {
+      await api.delete(`/rooms/${disconnectRoomId}`);
+      setRooms((current) => current.filter((room) => room._id !== disconnectRoomId));
+      if (roomId === disconnectRoomId) setRoomId('');
+      setTab('connections');
+      setNotice('Partner disconnected. You can now pair with someone else.');
+    } catch (error: any) {
+      setError(error.response?.data?.error || 'Could not disconnect this partner.');
+    } finally {
+      setDisconnectRoomId(null);
+    }
+  };
   const saveProfile = async (event: React.FormEvent) => {
     event.preventDefault();
     setSavingProfile(true);
@@ -454,6 +488,12 @@ export default function App() {
                         </button>
                         <button className="primary" onClick={() => nudge(room._id)}>
                           <BellRing size={16} /> Nudge
+                        </button>
+                        <button
+                          className="tool text-rose-600"
+                          onClick={() => setDisconnectRoomId(room._id)}
+                        >
+                          Disconnect
                         </button>
                       </div>
                     </div>
@@ -713,6 +753,46 @@ export default function App() {
               />
               <button className="primary w-full">Create private room</button>
             </form>
+          </section>
+        </div>
+      )}
+      {disconnectRoomId && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onMouseDown={() => setDisconnectRoomId(null)}
+        >
+          <section
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="disconnect-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="disconnect-title">Disconnect partner?</h2>
+                <p>
+                  This removes the shared room, its drawing history, and chat access for both of
+                  you. You can pair with someone else afterwards.
+                </p>
+              </div>
+              <button
+                className="icon-btn"
+                aria-label="Close"
+                onClick={() => setDisconnectRoomId(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button className="tool" onClick={() => setDisconnectRoomId(null)}>
+                Cancel
+              </button>
+              <button className="primary bg-rose-600 hover:bg-rose-700" onClick={disconnectPartner}>
+                Disconnect
+              </button>
+            </div>
           </section>
         </div>
       )}

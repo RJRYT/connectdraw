@@ -24,6 +24,7 @@ export function attachSockets(http: HttpServer) {
   io.on('connection', (socket) => {
     const userId = String(socket.data.userId);
     onlineConnections.set(userId, (onlineConnections.get(userId) || 0) + 1);
+    socket.join(`user:${userId}`);
     socket.on('room:join', async ({ roomId }) => {
       const room = await Room.findOne({ _id: roomId, participants: userId });
       if (!room) return socket.emit('room:error', { message: 'Access denied' });

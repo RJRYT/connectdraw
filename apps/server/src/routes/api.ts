@@ -3,6 +3,7 @@ import { z } from 'zod';
 import argon2 from 'argon2';
 import jwt from 'jsonwebtoken';
 import crypto from 'node:crypto';
+import type { Server } from 'socket.io';
 import { User, Room, DrawingOperationModel, Message, RefreshToken } from '../models/index.js';
 import { auth } from '../middleware/auth.js';
 import { env } from '../config/env.js';
@@ -128,7 +129,19 @@ api.patch('/users/me', auth, async (req, res, next) => {
         avatarUrl: z.string().url().optional(),
       })
       .parse(req.body);
-    res.json(await User.findByIdAndUpdate(req.userId, v, { new: true }).select('-passwordHash'));
+    const updated = await User.findByIdAndUpdate(req.userId, v, { new: true }).select(
+      '-passwordHash',
+    );
+    const rooms = await Room.find({ participants: req.userId }).select('_id');
+    const io = req.app.get('io') as Server;
+    for (const room of rooms) {
+      io.to(String(room._id)).emit('partner:profile-updated', {
+        userId: req.userId,
+        displayName: updated?.displayName,
+        avatarUrl: updated?.avatarUrl,
+      });
+    }
+    res.json(updated);
   } catch (e) {
     next(e);
   }
@@ -140,13 +153,15 @@ api.post('/rooms', auth, async (req, res, next) => {
       return res.status(400).json({ error: 'You cannot create a room with yourself' });
     const partner = await User.exists({ _id: participantIds[0] });
     if (!partner) return res.status(404).json({ error: 'That user was not found' });
-    const existing = await Room.findOne({
-      participants: { $all: [req.userId, participantIds[0]] },
-    });
+    const existing = await Room.findOne({ participants: { $in: [req.userId, participantIds[0]] } });
     if (existing)
-      return res.status(409).json({ error: 'You already have a room with this partner' });
+      return res.status(409).json({
+        error: 'Each user can have only one partner. Disconnect first to pair with someone else.',
+      });
     const room = await Room.create({ participants: [req.userId, ...participantIds] });
     await room.populate('participants', 'username displayName avatarUrl');
+    const io = req.app.get('io') as Server;
+    io.to(`user:${participantIds[0]}`).emit('connection:added', { roomId: String(room._id) });
     res.status(201).json(room);
   } catch (e) {
     next(e);
@@ -162,6 +177,15 @@ api.get('/rooms/:id', auth, async (req, res) => {
   const room = await Room.findOne({ _id: req.params.id, participants: req.userId });
   if (!room) return res.status(404).json({ error: 'Room not found' });
   res.json(room);
+});
+api.delete('/rooms/:id', auth, async (req, res) => {
+  const room = await Room.findOne({ _id: req.params.id, participants: req.userId });
+  if (!room) return res.status(404).json({ error: 'Room not found' });
+  const partnerId = room.participants.map(String).find((id) => id !== req.userId);
+  await room.deleteOne();
+  const io = req.app.get('io') as Server;
+  if (partnerId) io.to(`user:${partnerId}`).emit('connection:removed', { roomId: req.params.id });
+  res.json({ ok: true });
 });
 api.get('/rooms/:id/drawing', auth, async (req, res) => {
   const room = await Room.findOne({ _id: req.params.id, participants: req.userId });
