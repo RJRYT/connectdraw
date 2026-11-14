@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
 import {
   MessageCircle,
@@ -9,7 +9,8 @@ import {
   WifiOff,
   Paintbrush,
   Link2,
-  Settings,
+  X,
+  Check,
   HeartHandshake,
 } from 'lucide-react';
 import { api } from './services/api';
@@ -34,7 +35,9 @@ export default function App() {
   const [displayName, setDisplayName] = useState('');
   const [roomId, setRoomId] = useState('');
   const [rooms, setRooms] = useState<any[]>([]);
-  const [partner, setPartner] = useState('');
+  const [partnerId, setPartnerId] = useState('');
+  const [isCreatingRoom, setIsCreatingRoom] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [messages, setMessages] = useState<any[]>([]);
   const [message, setMessage] = useState('');
   const [ops, setOps] = useState<DrawingOperation[]>([]);
@@ -42,13 +45,9 @@ export default function App() {
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<'canvas' | 'chat' | 'connections'>('canvas');
-  const apiClient = useMemo(() => {
-    const a = api;
-    a.interceptors.request.use((c) => {
-      if (token) c.headers.Authorization = `Bearer ${token}`;
-      return c;
-    });
-    return a;
+  useEffect(() => {
+    if (token) api.defaults.headers.common.Authorization = `Bearer ${token}`;
+    else delete api.defaults.headers.common.Authorization;
   }, [token]);
   useEffect(() => {
     if (token) {
@@ -84,11 +83,11 @@ export default function App() {
   }, [token, setSession]);
   useEffect(() => {
     if (!token) return;
-    apiClient
+    api
       .get('/rooms')
       .then((r) => setRooms(r.data))
       .catch(() => {});
-  }, [token, apiClient]);
+  }, [token]);
   useEffect(() => {
     if (!token || !roomId) return;
     const s = io(window.location.origin, { auth: { token }, transports: ['websocket', 'polling'] });
@@ -96,8 +95,8 @@ export default function App() {
     s.on('connect', () => {
       setConnected(true);
       s.emit('room:join', { roomId });
-      apiClient.get(`/rooms/${roomId}/drawing`).then((r) => setOps(r.data.operations || []));
-      apiClient.get(`/rooms/${roomId}/messages`).then((r) => setMessages(r.data || []));
+      api.get(`/rooms/${roomId}/drawing`).then((r) => setOps(r.data.operations || []));
+      api.get(`/rooms/${roomId}/messages`).then((r) => setMessages(r.data || []));
     });
     s.on('disconnect', () => setConnected(false));
     s.on('drawing:operation', (op: DrawingOperation) => setOps((v) => [...v, op]));
@@ -109,6 +108,10 @@ export default function App() {
       setSocket(null);
     };
   }, [token, roomId]);
+  useEffect(() => {
+    setOps([]);
+    setMessages([]);
+  }, [roomId]);
   const authenticate = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -122,13 +125,20 @@ export default function App() {
       setError(e.response?.data?.error || 'Unable to authenticate');
     }
   };
-  const createRoom = async () => {
+  const createRoom = async (event?: React.FormEvent) => {
+    event?.preventDefault();
+    const id = partnerId.trim();
+    if (!id) {
+      setError("Enter the other person's user ID to create a room.");
+      return;
+    }
     try {
-      const id = prompt('Enter the other participant user ID to create a private room');
-      if (!id) return;
-      const r = await apiClient.post('/rooms', { participantIds: [id] });
+      const r = await api.post('/rooms', { participantIds: [id] });
       setRooms((v) => [r.data, ...v]);
       setRoomId(r.data._id);
+      setTab('canvas');
+      setPartnerId('');
+      setIsCreatingRoom(false);
     } catch (e: any) {
       setError(e.response?.data?.error || 'Could not create room');
     }
@@ -145,6 +155,20 @@ export default function App() {
     socket?.emit('drawing:operation', op, (r: any) => {
       if (!r?.ok) setError(r?.error || 'Drawing sync failed');
     });
+  const copyUserId = async () => {
+    try {
+      await navigator.clipboard.writeText(user?.id || '');
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError('Could not copy your user ID. Select it manually instead.');
+    }
+  };
+  const selectRoom = (id: string) => {
+    setRoomId(id);
+    setTab('canvas');
+    setError('');
+  };
   if (!token && isRestoringSession)
     return (
       <main className="auth-shell">
@@ -268,7 +292,10 @@ export default function App() {
       </header>
       <div className="main-layout">
         <aside className="sidebar">
-          <button className="nav-item nav-active">
+          <button
+            className={`nav-item ${tab === 'canvas' ? 'nav-active' : ''}`}
+            onClick={() => setTab('canvas')}
+          >
             <Paintbrush size={18} /> Drawing rooms
           </button>
           <button className="nav-item" onClick={() => setTab('connections')}>
@@ -279,7 +306,11 @@ export default function App() {
           </button>
           <div className="mt-6 flex items-center justify-between px-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
             Your rooms{' '}
-            <button onClick={createRoom} title="Create room">
+            <button
+              onClick={() => setIsCreatingRoom(true)}
+              title="Create room"
+              aria-label="Create room"
+            >
               <Link2 size={15} />
             </button>
           </div>
@@ -287,7 +318,7 @@ export default function App() {
             {rooms.map((r) => (
               <button
                 key={r._id}
-                onClick={() => setRoomId(r._id)}
+                onClick={() => selectRoom(r._id)}
                 className={`room-item ${roomId === r._id ? 'room-active' : ''}`}
               >
                 {r.title || 'Shared canvas'}
@@ -311,11 +342,14 @@ export default function App() {
               <p className="select-all rounded-lg bg-slate-100 px-3 py-2 font-mono text-xs">
                 Your user ID: {user?.id}
               </p>
-              <button
-                className="primary"
-                onClick={() => navigator.clipboard?.writeText(user?.id || '')}
-              >
-                Copy user ID
+              <button className="primary" onClick={copyUserId}>
+                {copied ? (
+                  <>
+                    <Check size={16} /> Copied
+                  </>
+                ) : (
+                  'Copy user ID'
+                )}
               </button>
               <button className="text-sm text-brand" onClick={() => setTab('canvas')}>
                 Back to rooms
@@ -328,7 +362,7 @@ export default function App() {
               </div>
               <h2>Your shared canvas is waiting</h2>
               <p>Create a private room with a connection to start drawing and chatting.</p>
-              <button className="primary" onClick={createRoom}>
+              <button className="primary" onClick={() => setIsCreatingRoom(true)}>
                 Create a drawing room
               </button>
               <span className="text-xs text-slate-400">
@@ -370,6 +404,7 @@ export default function App() {
               <div className="flex min-h-0 flex-1 flex-col gap-3">
                 {tab === 'canvas' ? (
                   <Canvas
+                    key={roomId}
                     roomId={roomId}
                     userId={user?.id || ''}
                     token={token}
@@ -418,23 +453,75 @@ export default function App() {
         </main>
       </div>
       <footer className="mobile-nav">
-        <button onClick={() => setTab('canvas')}>
+        <button
+          className={tab === 'canvas' ? 'mobile-nav-active' : ''}
+          onClick={() => setTab('canvas')}
+        >
           <Paintbrush size={18} />
           Draw
         </button>
-        <button onClick={() => setTab('chat')}>
+        <button
+          className={tab === 'chat' ? 'mobile-nav-active' : ''}
+          onClick={() => setTab('chat')}
+        >
           <MessageCircle size={18} />
           Chat
         </button>
-        <button onClick={() => setTab('connections')}>
+        <button
+          className={tab === 'connections' ? 'mobile-nav-active' : ''}
+          onClick={() => setTab('connections')}
+        >
           <Users size={18} />
           People
         </button>
-        <button onClick={createRoom}>
+        <button onClick={() => setIsCreatingRoom(true)}>
           <Link2 size={18} />
           New room
         </button>
       </footer>
+      {isCreatingRoom && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onMouseDown={() => setIsCreatingRoom(false)}
+        >
+          <section
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-room-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="create-room-title">Create a drawing room</h2>
+                <p>Paste the user ID of the person you want to draw with.</p>
+              </div>
+              <button
+                className="icon-btn"
+                aria-label="Close"
+                onClick={() => setIsCreatingRoom(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form className="mt-5 space-y-3" onSubmit={createRoom}>
+              <label className="block text-sm font-medium text-slate-700" htmlFor="partner-id">
+                Partner user ID
+              </label>
+              <input
+                id="partner-id"
+                className="field"
+                autoFocus
+                placeholder="Paste their user ID"
+                value={partnerId}
+                onChange={(event) => setPartnerId(event.target.value)}
+              />
+              <button className="primary w-full">Create private room</button>
+            </form>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

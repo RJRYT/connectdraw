@@ -20,6 +20,14 @@
 }
 body {
   margin: 0;
+  min-width: 320px;
+}
+button,
+input {
+  font: inherit;
+}
+button {
+  cursor: pointer;
 }
 .auth-shell {
   min-height: 100dvh;
@@ -191,6 +199,33 @@ body {
 .mobile-nav {
   display: none;
 }
+.modal-backdrop {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(24 32 51 / 48%);
+}
+.modal-card {
+  width: min(100%, 440px);
+  border-radius: 20px;
+  padding: 24px;
+  background: white;
+  box-shadow: 0 22px 60px rgb(24 32 51 / 25%);
+}
+.modal-card h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+}
+.modal-card p {
+  margin: 5px 0 0;
+  color: #687086;
+  font-size: 14px;
+  line-height: 1.45;
+}
 .select-all {
   user-select: all;
 }
@@ -203,7 +238,16 @@ body {
     display: none;
   }
   .workspace {
-    padding: 14px 12px 82px;
+    padding: 14px 12px calc(82px + env(safe-area-inset-bottom));
+  }
+  .topbar > div:first-child > div:last-child {
+    display: none;
+  }
+  .topbar > div:last-child {
+    gap: 8px;
+  }
+  .topbar .tool {
+    padding: 7px;
   }
   .mobile-nav {
     position: fixed;
@@ -225,6 +269,38 @@ body {
     font-size: 10px;
     color: #687086;
     padding: 3px 10px;
+  }
+  .mobile-nav-active {
+    color: #5547d4 !important;
+    font-weight: 700;
+  }
+  .canvas-panel {
+    min-height: calc(100dvh - 188px);
+  }
+  .canvas-toolbar {
+    align-content: flex-start;
+    max-height: 142px;
+    overflow-y: auto;
+  }
+  .canvas-tools {
+    flex-basis: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+  .canvas-tools .tool {
+    flex: 0 0 auto;
+  }
+  .canvas-surface {
+    min-height: 320px;
+  }
+  .modal-backdrop {
+    align-items: end;
+    padding: 12px;
+  }
+  .modal-card {
+    border-radius: 20px 20px 14px 14px;
+    padding: 20px;
   }
   .tool {
     padding: 7px 8px;

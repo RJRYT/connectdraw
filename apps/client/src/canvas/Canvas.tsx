@@ -27,6 +27,13 @@ export function Canvas({ roomId, userId, onOperation, remoteOps }: Props) {
   const [width, setWidth] = useState(4);
   const [undoStack, setUndoStack] = useState<Stroke[][]>([]);
   const [redoStack, setRedoStack] = useState<Stroke[][]>([]);
+  useEffect(() => {
+    strokes.current = [];
+    seenOperations.current = new Set();
+    active.current = null;
+    setUndoStack([]);
+    setRedoStack([]);
+  }, [roomId]);
   const redraw = useCallback(() => {
     const c = canvasRef.current;
     if (!c) return;
@@ -147,9 +154,9 @@ export function Canvas({ roomId, userId, onOperation, remoteOps }: Props) {
     onOperation({ id: crypto.randomUUID(), roomId, userId, type: 'clear' });
   };
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-white p-3">
-        <div className="flex flex-1 flex-wrap gap-1">
+    <div className="canvas-panel flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="canvas-toolbar flex flex-wrap items-center gap-2 border-b border-slate-100 bg-white p-3">
+        <div className="canvas-tools flex flex-1 flex-wrap gap-1">
           {(['pen', 'pencil', 'brush', 'highlighter', 'eraser'] as CanvasTool[]).map((t) => (
             <button
               key={t}
@@ -205,7 +212,7 @@ export function Canvas({ roomId, userId, onOperation, remoteOps }: Props) {
       </div>
       <canvas
         ref={canvasRef}
-        className="block min-h-[280px] w-full flex-1 touch-none"
+        className="canvas-surface block min-h-[280px] w-full flex-1 touch-none"
         onPointerDown={start}
         onPointerMove={move}
         onPointerUp={end}

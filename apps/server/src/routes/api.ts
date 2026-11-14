@@ -39,12 +39,10 @@ api.post('/auth/register', async (req, res, next) => {
       maxAge: 30 * 864e5,
     });
     const accessToken = issue(String(user._id));
-    res
-      .status(201)
-      .json({
-        accessToken,
-        user: { id: String(user._id), username: user.username, displayName: user.displayName },
-      });
+    res.status(201).json({
+      accessToken,
+      user: { id: String(user._id), username: user.username, displayName: user.displayName },
+    });
   } catch (e) {
     next(e);
   }
@@ -172,11 +170,9 @@ api.get('/rooms/:id/history', auth, async (req, res) => {
 api.post('/rooms/:id/snapshot', auth, async (req, res) => {
   const room = await Room.findOne({ _id: req.params.id, participants: req.userId });
   if (!room) return res.status(404).json({ error: 'Room not found' });
-  res
-    .status(501)
-    .json({
-      error: 'Snapshot object storage is not configured; operation log remains authoritative',
-    });
+  res.status(501).json({
+    error: 'Snapshot object storage is not configured; operation log remains authoritative',
+  });
 });
 api.get('/rooms/:id/messages', auth, async (req, res) => {
   const room = await Room.findOne({ _id: req.params.id, participants: req.userId });
