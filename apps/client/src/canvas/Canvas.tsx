@@ -6,7 +6,9 @@ type Props = {
   userId: string;
   token: string;
   onOperation: (op: Omit<DrawingOperation, 'seq' | 'canvasVersion' | 'createdAt'>) => void;
+  onPreview: (preview: Omit<Stroke, 'id' | 'userId'> & { strokeId: string }) => void;
   remoteOps: DrawingOperation[];
+  remotePreviews: RemotePreview[];
 };
 type Stroke = {
   id: string;
@@ -17,11 +19,21 @@ type Stroke = {
   opacity: number;
   userId: string;
 };
-export function Canvas({ roomId, userId, onOperation, remoteOps }: Props) {
+type RemotePreview = Omit<Stroke, 'id'> & { strokeId: string; roomId: string };
+export function Canvas({
+  roomId,
+  userId,
+  onOperation,
+  onPreview,
+  remoteOps,
+  remotePreviews,
+}: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const strokes = useRef<Stroke[]>([]);
   const seenOperations = useRef<Set<string>>(new Set());
   const active = useRef<Stroke | null>(null);
+  const previews = useRef<Map<string, Stroke>>(new Map());
+  const lastPreviewAt = useRef(0);
   const [tool, setTool] = useState<CanvasTool>('pen');
   const [color, setColor] = useState('#202333');
   const [width, setWidth] = useState(4);
@@ -30,6 +42,7 @@ export function Canvas({ roomId, userId, onOperation, remoteOps }: Props) {
   useEffect(() => {
     strokes.current = [];
     seenOperations.current = new Set();
+    previews.current.clear();
     active.current = null;
     setUndoStack([]);
     setRedoStack([]);
@@ -46,8 +59,8 @@ export function Canvas({ roomId, userId, onOperation, remoteOps }: Props) {
     ctx.scale(dpr, dpr);
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, rect.width, rect.height);
-    for (const s of strokes.current) {
-      if (!s.points.length) continue;
+    const renderStroke = (s: Stroke) => {
+      if (!s.points.length) return;
       ctx.save();
       ctx.globalAlpha = s.opacity;
       ctx.strokeStyle = s.tool === 'eraser' ? '#fff' : s.color;
@@ -66,7 +79,9 @@ export function Canvas({ roomId, userId, onOperation, remoteOps }: Props) {
       }
       ctx.stroke();
       ctx.restore();
-    }
+    };
+    for (const s of strokes.current) renderStroke(s);
+    for (const s of previews.current.values()) renderStroke(s);
   }, []);
   useEffect(() => {
     const c = canvasRef.current;
@@ -81,8 +96,11 @@ export function Canvas({ roomId, userId, onOperation, remoteOps }: Props) {
       if (op.roomId !== roomId || op.userId === userId || seenOperations.current.has(op.id))
         continue;
       seenOperations.current.add(op.id);
-      if (op.type === 'clear') strokes.current = [];
-      else if (op.type === 'stroke' && op.points && op.style) {
+      if (op.type === 'clear') {
+        strokes.current = [];
+        previews.current.clear();
+      } else if (op.type === 'stroke' && op.points && op.style) {
+        previews.current.delete(op.strokeId || op.id);
         strokes.current.push({
           id: op.strokeId || op.id,
           points: op.points,
@@ -96,6 +114,21 @@ export function Canvas({ roomId, userId, onOperation, remoteOps }: Props) {
       redraw();
     }
   }, [remoteOps, roomId, userId, redraw]);
+  useEffect(() => {
+    for (const preview of remotePreviews) {
+      if (preview.roomId !== roomId || preview.userId === userId) continue;
+      previews.current.set(preview.strokeId, {
+        id: preview.strokeId,
+        userId: preview.userId,
+        points: preview.points,
+        color: preview.color,
+        width: preview.width,
+        tool: preview.tool,
+        opacity: preview.opacity,
+      });
+    }
+    redraw();
+  }, [remotePreviews, roomId, userId, redraw]);
   const point = (e: React.PointerEvent<HTMLCanvasElement>): Point => {
     const r = e.currentTarget.getBoundingClientRect();
     return {
@@ -123,12 +156,33 @@ export function Canvas({ roomId, userId, onOperation, remoteOps }: Props) {
   const move = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!active.current) return;
     active.current.points.push(point(e));
+    const now = performance.now();
+    if (now - lastPreviewAt.current >= 45) {
+      lastPreviewAt.current = now;
+      const stroke = active.current;
+      onPreview({
+        strokeId: stroke.id,
+        points: stroke.points,
+        color: stroke.color,
+        width: stroke.width,
+        tool: stroke.tool,
+        opacity: stroke.opacity,
+      });
+    }
     redraw();
   };
   const end = () => {
     if (!active.current) return;
     const s = active.current;
     active.current = null;
+    onPreview({
+      strokeId: s.id,
+      points: s.points,
+      color: s.color,
+      width: s.width,
+      tool: s.tool,
+      opacity: s.opacity,
+    });
     onOperation({
       id: crypto.randomUUID(),
       roomId,

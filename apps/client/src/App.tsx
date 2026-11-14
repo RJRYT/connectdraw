@@ -56,6 +56,7 @@ export default function App() {
   const [messages, setMessages] = useState<any[]>([]);
   const [message, setMessage] = useState('');
   const [ops, setOps] = useState<DrawingOperation[]>([]);
+  const [previews, setPreviews] = useState<any[]>([]);
   const [socket, setSocket] = useState<Socket | null>(null);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState('');
@@ -130,7 +131,22 @@ export default function App() {
       }
     });
     s.on('disconnect', () => setConnected(false));
-    s.on('drawing:operation', (op: DrawingOperation) => setOps((v) => [...v, op]));
+    s.on('drawing:operation', (op: DrawingOperation) => {
+      setOps((v) => [...v, op]);
+      if (op.type === 'stroke')
+        setPreviews((current) =>
+          current.filter((preview) => preview.strokeId !== (op.strokeId || op.id)),
+        );
+      if (op.type === 'clear') setPreviews([]);
+    });
+    s.on('drawing:preview', (preview) => {
+      if (!preview.style) return;
+      const next = { ...preview, ...preview.style };
+      setPreviews((current) => [
+        ...current.filter((item) => item.strokeId !== next.strokeId),
+        next,
+      ]);
+    });
     s.on('chat:new-message', (m) => setMessages((v) => [...v, m]));
     s.on('room:error', (e) => setError(e.message));
     s.on('room:joined', (event) => {
@@ -174,6 +190,7 @@ export default function App() {
   }, [token, roomId, rooms]);
   useEffect(() => {
     setOps([]);
+    setPreviews([]);
     setMessages([]);
   }, [roomId]);
   const authenticate = async (e: React.FormEvent) => {
@@ -218,6 +235,18 @@ export default function App() {
   const sendOp = (op: any) =>
     socket?.emit('drawing:operation', op, (r: any) => {
       if (!r?.ok) setError(r?.error || 'Drawing sync failed');
+    });
+  const sendPreview = (preview: any) =>
+    socket?.emit('drawing:preview', {
+      roomId,
+      strokeId: preview.strokeId,
+      points: preview.points,
+      style: {
+        color: preview.color,
+        width: preview.width,
+        tool: preview.tool,
+        opacity: preview.opacity,
+      },
     });
   const copyUserId = async () => {
     try {
@@ -640,7 +669,9 @@ export default function App() {
                     userId={user?.id || ''}
                     token={token}
                     onOperation={sendOp}
+                    onPreview={sendPreview}
                     remoteOps={ops}
+                    remotePreviews={previews}
                   />
                 ) : (
                   <section className="flex min-h-[60vh] flex-1 flex-col rounded-2xl border border-slate-200 bg-white">

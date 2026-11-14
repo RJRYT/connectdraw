@@ -38,6 +38,24 @@ export function attachSockets(http: HttpServer) {
       socket.to(String(room._id)).emit('presence:updated', { userId, status: 'online' });
     });
     socket.on('room:leave', ({ roomId }) => socket.leave(roomId));
+    socket.on('drawing:preview', async (raw) => {
+      try {
+        const value = raw as any;
+        const room = await Room.findOne({ _id: value.roomId, participants: userId }).select('_id');
+        if (!room) throw Error('Access denied');
+        if (!value.strokeId || !Array.isArray(value.points) || value.points.length > 2048)
+          throw Error('Invalid preview');
+        socket.to(String(room._id)).emit('drawing:preview', {
+          roomId: String(room._id),
+          userId,
+          strokeId: String(value.strokeId),
+          points: value.points,
+          style: value.style,
+        });
+      } catch {
+        socket.emit('room:error', { message: 'Live drawing preview failed' });
+      }
+    });
     socket.on('drawing:operation', async (raw, ack) => {
       try {
         const v = raw as any;
