@@ -405,6 +405,14 @@ api.get('/rooms/:id/messages', auth, async (req, res) => {
   const messages = await Message.find({ roomId: room._id }).sort({ createdAt: -1 }).limit(50);
   res.json(messages.reverse());
 });
+api.delete('/rooms/:id/messages', auth, async (req, res) => {
+  const room = await Room.findOne({ _id: req.params.id, participants: req.userId });
+  if (!room) return res.status(404).json({ error: 'Room not found' });
+  await Message.deleteMany({ roomId: room._id });
+  const io = req.app.get('io') as Server | undefined;
+  io?.to(String(room._id)).emit('chat:cleared');
+  res.json({ ok: true });
+});
 api.post('/rooms/:id/messages', auth, async (req, res, next) => {
   try {
     const body = z.string().trim().min(1).max(4000).parse(req.body.body);

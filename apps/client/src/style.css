@@ -746,6 +746,40 @@ button {
   border-color: #414963;
   color: #edf0f8;
 }
+.canvas-toolbar {
+  flex-wrap: nowrap;
+  justify-content: flex-start !important;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+.canvas-toolbar > * { flex-shrink: 0; }
+.canvas-tools { flex: 0 0 auto; flex-wrap: nowrap; }
+.canvas-tools .tool { flex: 0 0 auto; }
+.canvas-toolbar-control { flex: 0 0 auto; white-space: nowrap; }
+.canvas-surface {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0 !important;
+  max-width: 100%;
+  touch-action: none;
+  overscroll-behavior: contain;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.canvas-panel > .relative {
+  min-width: 0;
+  min-height: 280px;
+  overflow: hidden;
+  contain: layout paint;
+}
 :root[data-theme='dark'] .canvas-toolbar {
   border-color: #343a51;
   background: #202537;
@@ -857,9 +891,13 @@ button {
     min-height: 0;
   }
   .canvas-toolbar {
-    align-content: flex-start;
-    max-height: 142px;
-    overflow-y: auto;
+    flex-wrap: nowrap;
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+    white-space: nowrap;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
   }
   .chat-fab {
     right: 16px;
@@ -875,10 +913,10 @@ button {
     width: calc(100vw - 24px);
   }
   .canvas-tools {
-    flex-basis: 100%;
+    flex: 0 0 auto;
     flex-wrap: nowrap;
-    overflow-x: auto;
-    padding-bottom: 2px;
+    overflow: visible;
+    padding-bottom: 0;
   }
   .canvas-tools .tool {
     flex: 0 0 auto;
@@ -913,4 +951,88 @@ button {
   .auth-card {
     padding: 25px 21px;
   }
+}
+.loading-spinner{width:28px;height:28px;border:3px solid #e7e5ff;border-top-color:#6658e8;border-radius:50%;animation:cd-spin .8s linear infinite}@keyframes cd-spin{to{transform:rotate(360deg)}}
+.loading-strip{padding:8px 12px;border-radius:10px;background:#f4f3ff;color:#6658e8;font-size:12px;text-align:center}
+
+/* Accessible custom canvas color controls */
+.canvas-color-input {
+  border: 1px solid #d9dce6;
+  padding: 2px;
+  background: #fff;
+}
+.canvas-color-input::-webkit-color-swatch-wrapper { padding: 1px; }
+.canvas-color-input::-webkit-color-swatch { border: 0; border-radius: 4px; }
+.canvas-color-input::-moz-color-swatch { border: 0; border-radius: 4px; }
+.canvas-color-hex:focus {
+  border-color: #7668ed;
+  outline: 2px solid #7668ed25;
+}
+:root[data-theme='dark'] .canvas-color-input,
+:root[data-theme='dark'] .canvas-color-hex {
+  border-color: #414963;
+  background: #292f44;
+  color: #edf0f8;
+}
+
+/* Custom HSV color picker: no browser-native color dialog or preset swatches. */
+.custom-color-picker{position:relative;display:flex;flex:0 0 auto;align-items:center}
+.color-picker-trigger{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 10px;border:1px solid #e2e5ed;border-radius:10px;background:#fff;color:#4b5366;font-size:12px;font-weight:600;white-space:nowrap}
+.color-picker-trigger:hover{border-color:#bcb4ff;background:#faf9ff}
+.color-picker-current{width:19px;height:19px;border:2px solid #fff;border-radius:6px;box-shadow:0 0 0 1px #cbd0dc;flex:0 0 auto}
+.color-picker-popover{position:absolute;z-index:80;left:0;bottom:calc(100% + 10px);width:min(260px,calc(100vw - 32px));padding:12px;border:1px solid #e2e5ed;border-radius:15px;background:#fff;box-shadow:0 14px 40px #18203326}
+.color-picker-saturation{position:relative;width:100%;height:156px;overflow:hidden;border-radius:9px;touch-action:none;cursor:crosshair;background-image:linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,transparent)}
+.color-picker-saturation-indicator{position:absolute;width:14px;height:14px;border:2px solid #fff;border-radius:50%;box-shadow:0 1px 4px #0008;transform:translate(-50%,-50%);pointer-events:none}
+.color-picker-hue{position:relative;height:15px;margin-top:12px;border-radius:99px;background:linear-gradient(to right,#f00 0%,#ff0 16.66%,#0f0 33.33%,#0ff 50%,#00f 66.66%,#f0f 83.33%,#f00 100%);touch-action:none;cursor:pointer}
+.color-picker-hue-indicator{position:absolute;top:50%;width:13px;height:21px;border:2px solid #fff;border-radius:6px;box-shadow:0 1px 4px #0009;transform:translate(-50%,-50%);pointer-events:none}
+.color-picker-footer{display:flex;align-items:center;gap:8px;padding-top:12px}
+.color-picker-preview{width:23px;height:23px;border:1px solid #d9dce5;border-radius:7px;flex:0 0 auto}
+.color-picker-caption{flex:1;color:#687086;font-size:12px}
+.color-picker-done{padding:6px 10px;border:0;border-radius:8px;background:#6658e8;color:#fff;font-size:12px;font-weight:600}
+.color-picker-done:hover{background:#5547d4}
+:root[data-theme='dark'] .color-picker-trigger,:root[data-theme='dark'] .color-picker-popover{background:#252b3d;border-color:#414963;color:#edf0f8}
+:root[data-theme='dark'] .color-picker-caption{color:#b7bfd3}
+:root[data-theme='dark'] .color-picker-trigger:hover{background:#303650;border-color:#6259a9}
+@media(max-width:760px){.color-picker-popover{width:min(280px,calc(100vw - 24px))}.color-picker-saturation{height:170px}}
+
+/* Custom HSV color picker: no browser-native color dialog, HEX field, or presets. */
+.custom-color-picker{position:relative;display:flex;flex:0 0 auto;align-items:center}
+.color-picker-trigger{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 10px;border:1px solid #e2e5ed;border-radius:10px;background:#fff;color:#4b5366;font-size:12px;font-weight:600;white-space:nowrap}
+.color-picker-trigger:hover{border-color:#bcb4ff;background:#faf9ff}
+.color-picker-current{width:19px;height:19px;border:2px solid #fff;border-radius:6px;box-shadow:0 0 0 1px #cbd0dc;flex:0 0 auto}
+.color-picker-popover{position:absolute;z-index:80;left:0;bottom:calc(100% + 10px);width:min(260px,calc(100vw - 32px));padding:12px;border:1px solid #e2e5ed;border-radius:15px;background:#fff;box-shadow:0 14px 40px #18203326}
+.color-picker-saturation{position:relative;width:100%;height:156px;overflow:hidden;border-radius:9px;touch-action:none;cursor:crosshair;background-image:linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,transparent)}
+.color-picker-saturation-indicator{position:absolute;width:14px;height:14px;border:2px solid #fff;border-radius:50%;box-shadow:0 1px 4px #0008;transform:translate(-50%,-50%);pointer-events:none}
+.color-picker-hue{position:relative;height:15px;margin-top:12px;border-radius:99px;background:linear-gradient(to right,#f00 0%,#ff0 16.66%,#0f0 33.33%,#0ff 50%,#00f 66.66%,#f0f 83.33%,#f00 100%);touch-action:none;cursor:pointer}
+.color-picker-hue-indicator{position:absolute;top:50%;width:13px;height:21px;border:2px solid #fff;border-radius:6px;box-shadow:0 1px 4px #0009;transform:translate(-50%,-50%);pointer-events:none}
+.color-picker-footer{display:flex;align-items:center;gap:8px;padding-top:12px}
+.color-picker-preview{width:23px;height:23px;border:1px solid #d9dce5;border-radius:7px;flex:0 0 auto}
+.color-picker-caption{flex:1;color:#687086;font-size:12px}
+.color-picker-done{padding:6px 10px;border:0;border-radius:8px;background:#6658e8;color:#fff;font-size:12px;font-weight:600}
+.color-picker-done:hover{background:#5547d4}
+:root[data-theme='dark'] .color-picker-trigger,:root[data-theme='dark'] .color-picker-popover{background:#252b3d;border-color:#414963;color:#edf0f8}
+:root[data-theme='dark'] .color-picker-caption{color:#b7bfd3}
+:root[data-theme='dark'] .color-picker-trigger:hover{background:#303650;border-color:#6259a9}
+@media(max-width:760px){.color-picker-popover{width:min(280px,calc(100vw - 24px))}.color-picker-saturation{height:170px}}
+
+/* Reliable custom picker input across mouse, pen and touch devices. */
+.color-picker-saturation,
+.color-picker-hue {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+  pointer-events: auto;
+}
+.color-picker-popover {
+  box-sizing: border-box;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  isolation: isolate;
+}
+.color-picker-trigger,
+.color-picker-done {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }

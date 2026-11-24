@@ -1,1 +1,0 @@
-{"root":["./src/app.tsx","./src/main.tsx","./src/pwa.ts","./src/canvas/canvas.tsx","./src/canvas/coordinates.test.ts","./src/components/installpwabutton.tsx","./src/services/api.ts","./src/stores/session.ts","./vite.config.ts"],"version":"5.9.3"}

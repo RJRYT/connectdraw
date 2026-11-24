@@ -91,6 +91,9 @@ export default function App() {
   const [displayName, setDisplayName] = useState('');
   const [roomId, setRoomId] = useState('');
   const [rooms, setRooms] = useState<any[]>([]);
+  const [isApplicationLoading, setIsApplicationLoading] = useState(true);
+  const [isDrawingLoading, setIsDrawingLoading] = useState(false);
+  const [isChatLoading, setIsChatLoading] = useState(false);
   const [partnerId, setPartnerId] = useState('');
   const [incomingRequests, setIncomingRequests] = useState<any[]>([]);
   const [outgoingRequests, setOutgoingRequests] = useState<any[]>([]);
@@ -184,10 +187,12 @@ export default function App() {
   }, [user]);
   useEffect(() => {
     if (!token) return;
+    setIsApplicationLoading(true);
     api
       .get('/rooms')
       .then((r) => setRooms(r.data))
-      .catch((e) => setError(e.response?.data?.error || 'Could not load rooms.'));
+      .catch((e) => setError(e.response?.data?.error || 'Could not load rooms.'))
+      .finally(() => setIsApplicationLoading(false));
     api
       .get('/connection-requests')
       .then((r) => {
@@ -204,6 +209,7 @@ export default function App() {
       setConnected(true);
       rooms.forEach((room) => s.emit('room:join', { roomId: room._id }));
       if (roomId) {
+        setIsDrawingLoading(true); setIsChatLoading(true);
         api
           .get(`/rooms/${roomId}/drawing`)
           .then((r) =>
@@ -214,8 +220,8 @@ export default function App() {
                 ).values(),
               ].sort((a, b) => a.seq - b.seq),
             ),
-          );
-        api.get(`/rooms/${roomId}/messages`).then((r) => setMessages(r.data || []));
+          ).catch((e) => setError(e.response?.data?.error || 'Could not load drawing.')).finally(() => setIsDrawingLoading(false));
+        api.get(`/rooms/${roomId}/messages`).then((r) => setMessages(r.data || [])).catch((e) => setError(e.response?.data?.error || 'Could not load chat.')).finally(() => setIsChatLoading(false));
       }
     });
     s.on('disconnect', () => {
@@ -242,6 +248,7 @@ export default function App() {
         next,
       ]);
     });
+    s.on('chat:cleared', () => { setMessages([]); setNotice('The shared chat history was cleared.'); });
     s.on('chat:new-message', (m) => {
       setMessages((v) => [...v, m]);
       if (m.senderId !== user?.id && tab !== 'chat') {
@@ -392,6 +399,11 @@ export default function App() {
       setError(e.response?.data?.error || 'Could not cancel connection request.');
     }
   };
+  const clearChat = async () => {
+    if (!roomId || !window.confirm('Clear the shared chat for both participants? This cannot be undone.')) return;
+    try { await api.delete(`/rooms/${roomId}/messages`); setMessages([]); setNotice('Chat history cleared for both participants.'); }
+    catch (e:any) { setError(e.response?.data?.error || 'Could not clear chat.'); }
+  };
   const sendMessage = () => {
     if (!message.trim() || !socket) return;
     const body = message.trim();
@@ -482,10 +494,11 @@ export default function App() {
       <main className="auth-shell">
         <section className="auth-card text-center">
           <div className="font-bold text-xl">ConnectDraw</div>
-          <p className="mt-3 text-sm text-slate-500">Restoring your session…</p>
+          <div className="loading-spinner mx-auto mt-4"/><p className="mt-3 text-sm text-slate-500">Restoring your session…</p>
         </section>
       </main>
     );
+  if (token && isApplicationLoading) return <main className="auth-shell"><section className="auth-card text-center"><div className="font-bold text-xl">ConnectDraw</div><div className="loading-spinner mx-auto mt-5"/><p className="mt-3 text-sm text-slate-500">Loading your workspace…</p></section></main>;
   if (!token)
     return (
       <main className="auth-shell">
@@ -839,6 +852,7 @@ export default function App() {
                 </button>
               </div>
               <div className="flex min-h-0 flex-1 flex-col gap-3">
+                {isDrawingLoading && <div className="loading-strip" role="status">Loading shared drawing…</div>}
                 <Canvas
                   key={roomId}
                   roomId={roomId}
@@ -851,8 +865,9 @@ export default function App() {
                 />
                 {tab === 'chat' && (
                   <section className="chat-popover flex min-h-[60vh] flex-1 flex-col rounded-2xl border border-slate-200 bg-white">
+                    <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2"><span className="text-sm font-semibold">Chat</span><button className="tool" onClick={clearChat} disabled={!messages.length}>Clear chat</button></div>
                     <div className="flex-1 space-y-3 overflow-y-auto p-4">
-                      {messages.map((m, i) => (
+                      {isChatLoading ? <div className="loading-strip">Loading messages…</div> : messages.length === 0 ? <p className="py-8 text-center text-sm text-slate-400">No messages yet. Say hello!</p> : messages.map((m, i) => (
                         <div
                           key={m._id || m.id || i}
                           className={`max-w-[85%] rounded-2xl px-4 py-2 text-sm ${m.senderId === user?.id ? 'ml-auto bg-brand text-white' : 'bg-slate-100 text-slate-800'}`}
